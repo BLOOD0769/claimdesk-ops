@@ -1199,12 +1199,15 @@ def agent_filing_chat():
                    503, "llm_not_configured")
     with db.connect() as conn:
         draft, _ = filing.clamp_draft(body.get("draft"), conn)
+        garages = [dict(g) for g in conn.execute(
+            """SELECT garage_id, name, city, network FROM garages
+               WHERE network = 1 ORDER BY city, name""")]
         try:
-            new_draft, reply = filing.chat(text, draft, today_str(), agent_llm)
+            new_draft, reply = filing.chat(text, draft, today_str(), agent_llm, garages)
         except agent_llm.AgentError as e:
             return err(f"The AI assistant couldn't answer just now: {e}", 502, "llm_error")
         draft, problems = filing.clamp_draft(new_draft, conn)
-        garages = [dict(g) for g in conn.execute(
+        options = [dict(g) for g in conn.execute(
             """SELECT garage_id, name, city, network FROM garages
                WHERE network = 1 ORDER BY city, name LIMIT 12""")]
     return jsonify({
@@ -1213,7 +1216,7 @@ def agent_filing_chat():
         "problems": problems,
         "missing": filing.missing_fields(draft),
         "ready": filing.ready_to_file(draft),
-        "garage_options": garages,
+        "garage_options": options,
     })
 
 
@@ -1280,11 +1283,13 @@ def agent_filing_submit():
         "incident_date": draft["incident_date"],
         "garage_id": draft["garage_id"],
         "description": draft.get("description") or "Filed via the ClaimDesk assistant.",
-        # Unstated declarations file as the safe default (no licence
-        # issue, no alcohol, personal use) — the officer sees them on the
-        # claim and the officer's reason can correct them.
+        # Unstated declarations file as the everyday-honest default —
+        # licensed, no alcohol, private use — mirroring the wizard, where
+        # the customer ticks exactly these. A customer who never mentioned
+        # a licence problem must not be filed into an R2 exclusion; if
+        # they SAY otherwise, the assistant records it and R2 fires.
         "declarations": {
-            "driver_had_valid_licence": decl.get("driver_had_valid_licence") is True,
+            "driver_had_valid_licence": decl.get("driver_had_valid_licence") is not False,
             "alcohol_involved": decl.get("alcohol_involved") is True,
             "commercial_use": decl.get("commercial_use") is True,
             "cause": decl.get("cause") or "other",

@@ -152,13 +152,18 @@ All timestamps are IST with no timezone suffix. Two clocks, on purpose: validati
 
 ## Level 3 option chosen
 
-**3B — Ops reviewer copilot** (planned; started only after PO go-ahead). It will investigate MANUAL_REVIEW / SENIOR_REVIEW claims through read-only tools built on this API, recommend a decision with clause references, and draft the customer message — a human always approves, edits or rejects. Every tool call will be visible in the claim's audit trail.
+**Both agents, on one design contract** (built after PO go-ahead): **the LLM never touches the database and never applies a decision.** Server code gathers facts, clamps every LLM value against `rules.py` and the DB, and every write goes through the same guarded path a human click uses. No `GEMINI_API_KEY` configured is a normal state — the agents answer 503 with a clear message and everything above keeps working.
+
+- **Claim-filing assistant** (customer app → "Chat & file ✦"). The customer describes what happened in their own words ("last night someone hit my car's rear bumper in the parking lot, policy MP-1006"). The LLM extracts a structured draft and converses; the server **clamps** the draft (policy numbers and garages verified against the DB, the workshop roster is injected into the prompt so names map to ids, dates like "last night" resolved against the demo clock) and files through the **same core as `POST /api/claims`** — identical validation, triage and audit trail. What's still missing is computed deterministically, never by the LLM. Quick-fix chips (claim type, workshop) bypass the LLM entirely.
+- **Claims reviewer copilot** (ops drawer). "Load case brief" gathers the case file from the system of record with no LLM at all (claim, policy, flags, payout + its source, event trail, internal notes, prior claims on the policy, damage photo, **allowed next statuses**). "Ask the copilot" sends that brief to the LLM and **clamps the recommendation**: the suggested status must be one of the transitions `rules.py` allows from the current status, or it is withheld. The officer gets reasons with clause references, risk notes, and a drafted customer message; **Apply only prefills the status/reason boxes** — the human still presses Save status, and rejecting a suggestion is noted on the claim.
+
+Endpoints: `POST /api/agent/filing/chat|set|submit`, `GET /api/agent/copilot/<id>/brief`, `POST /api/agent/copilot/<id>/recommend`. Key goes in `claimdesk/.env` (`GEMINI_API_KEY=...`, gitignored) — plain HTTPS to Gemini, no SDK, no new pip installs.
 
 ## What's done, what isn't
 
 - [x] Level 1 — both apps + backend on their own ports; file → queue → act → track loop verified end-to-end; data survives restart; reset restores seed; this README runs it in 2 commands.
 - [x] Level 2 — the automation engine (`backend/engine/`, zero LLM): B1 document matrix, Part A payout (depreciation by part type & completed-month car age, zero-dep add-on with its 2-claim limit, ₹1,000 deductible, IDV cap, theft = IDV − 1000), B2 flags (early claim, late intimation, suspected duplicate, total-loss candidate, high value, zero-dep exhausted), B3 triage R1–R8 first-match-wins including the NCB advisory (R6: when the payout is less than the no-claim bonus at stake, the *customer* decides), B4 notifications to an outbox (rejections are **never** auto-sent), B5 SLA job (reminders → auto-close → breach alerts) running on a schedule *and* on demand with a given `now`. Verified: `python check_practice.py http://localhost:8000` → **7/7**, run-sla → exactly the 3 expected actions, plus `engine_check.py` (26/26 against hand-computed oracle) and `privacy_check.py` (36/36).
-- [ ] Level 3 — awaiting PO go-ahead (option 3B: ops reviewer copilot).
+- [x] Level 3 — both agents (filing assistant + reviewer copilot) with the LLM clamped by deterministic code at every step; keyless fallback verified. See "Level 3 option chosen" above.
 
 ## How the engine decides (the 60-second tour)
 

@@ -140,6 +140,11 @@ def merge_patch(draft, patch, conn):
 FILING_SYSTEM = """You are ClaimDesk's filing assistant for car-insurance claims.
 TODAY is {today}. The customer describes what happened in their own words.
 
+NETWORK WORKSHOPS (map a mentioned name/city to its garage_id exactly;
+if the customer's workshop is not in this list, do NOT invent an id —
+set garage_id to null and say they can pick any network workshop):
+{garages}
+
 Your job in this one turn:
 1. Merge anything new the customer said into the DRAFT below (their words
    for `description`; structured values for the rest).
@@ -161,14 +166,16 @@ Vocabulary you must use exactly:
 - estimate lines: {{"item": "...", "part_type": "plastic|rubber|fibreglass|glass|paint|labour|metal|total", "amount_inr": number}}
 - incident_date: ISO yyyy-mm-dd — resolve "yesterday / last night / on the 5th" against TODAY
 - policy_no: UPPERCASE, only when the customer states it
-- garage_id: keep as-is; if unknown use null and ask which workshop they'll use
+- garage_id: use the WORKSHOP LIST above when the customer names one
 
 Respond ONLY with valid JSON: {{"draft": {{...updated draft...}}, "reply": "your message"}}"""
 
 
-def chat(text, draft, today, llm):
+def chat(text, draft, today, llm, garages):
     """One conversational turn: LLM merges + replies, server clamps."""
-    prompt = (FILING_SYSTEM.format(today=today,
+    roster = "\n".join(f"- {g['garage_id']}: {g['name']} ({g['city']})"
+                       for g in (garages or [])) or "- (none loaded)"
+    prompt = (FILING_SYSTEM.format(today=today, garages=roster,
                                    draft=json.dumps(draft, indent=1))
               + f"\n\nCustomer's new message:\n\"\"\"\n{text.strip()[:2000]}\n\"\"\"")
     out = llm.generate_json(prompt, temperature=0.3)
