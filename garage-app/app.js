@@ -10,6 +10,7 @@ let META = null;
 let jobs = [];
 let currentJobId = null;
 let estimateLines = [];
+let estimatePrefilled = false;
 let currentGarageId = null;
 
 /* ---------------- helpers ---------------- */
@@ -112,17 +113,27 @@ function findJob(id) {
 
 async function openJob(id) {
   currentJobId = id;
-  estimateLines = [{ item: "", part_type: "plastic", amount_inr: "" }];
   // Self-heal: a card clicked during a refresh (or from a stale tab) may
   // not be in the in-memory list — re-fetch once before giving up.
   if (!findJob(id)) {
     try { await loadJobs(); } catch { /* fall through to the check */ }
   }
-  if (!findJob(id)) {
+  const j = findJob(id);
+  if (!j) {
     currentJobId = null;
     toast("This job is no longer in your queue — the list was refreshed.");
     return;
   }
+  // Prefill the estimate form from the customer's own claim: the workshop
+  // verifies and corrects prices instead of retyping the damage report.
+  // Jobs in the queue never carry a garage estimate yet (submitting one
+  // moves the claim out of GARAGE_ESTIMATE_PENDING), so this is safe.
+  estimatePrefilled = !!(j.customer_estimate && j.customer_estimate.length);
+  estimateLines = estimatePrefilled
+    ? j.customer_estimate.map((l) => ({
+        item: l.item, part_type: l.part_type, amount_inr: l.amount_inr,
+      }))
+    : [{ item: "", part_type: "plastic", amount_inr: "" }];
   try {
     renderDrawer();
   } catch (e) {
@@ -178,9 +189,13 @@ function renderDrawer() {
 
     <div class="d-section">
       <h3>Your verified estimate</h3>
-      <p class="hint" style="margin-bottom:10px">One line per part or job, priced at
-      today's market rate. Depreciation and the deductible are applied by ClaimDesk's
-      engine — you price the actual repair.</p>
+      <p class="hint" style="margin-bottom:10px">${estimatePrefilled
+        ? `Lines are prefilled from <b>the customer's claim</b> — verify each price
+           at today's market rate and correct anything off, then send. Depreciation
+           and the deductible are applied by ClaimDesk's engine.`
+        : `One line per part or job, priced at today's market rate. Depreciation and
+           the deductible are applied by ClaimDesk's engine — you price the actual
+           repair.`}</p>
       <div id="est-lines"></div>
       <button class="btn-ghost" id="btn-add-line" type="button">+ Add part / job</button>
       <div class="est-total"><span>Workshop total</span><span id="est-total">₹0</span></div>
