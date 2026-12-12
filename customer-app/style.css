@@ -209,6 +209,7 @@ textarea { resize: vertical; }
 .st-CUSTOMER_CONFIRMATION_PENDING { background: #dff6f8; color: #0b7285; }
 .st-REJECT_RECOMMENDED, .st-REJECTED { background: var(--red-soft); color: var(--red); }
 .st-AUTO_CLOSED, .st-WITHDRAWN, .st-SUBMITTED { background: #eef0f4; color: var(--ink-soft); }
+.st-GARAGE_ESTIMATE_PENDING { background: #fdeeda; color: #9a5b0b; }
 
 .needed {
   border-left: 4px solid var(--amber); background: var(--amber-soft);

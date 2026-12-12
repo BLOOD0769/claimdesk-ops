@@ -1,10 +1,11 @@
-"""Start all three ClaimDesk services with one command.
+"""Start all four ClaimDesk services with one command.
 
   backend API  ->  http://localhost:8000
   customer app ->  http://localhost:3000
   ops app      ->  http://localhost:3001
+  garage app   ->  http://localhost:3002
 
-Ctrl+C stops all three.
+Ctrl+C stops all four.
 """
 import os
 import sys
@@ -77,6 +78,7 @@ if __name__ == "__main__":
     for port, folder, label in (
         (3000, ROOT / "customer-app", "customer app"),
         (3001, ROOT / "ops-app", "ops app"),
+        (3002, ROOT / "garage-app", "garage app"),
     ):
         threading.Thread(
             target=run_static, args=(port, folder, label), daemon=True

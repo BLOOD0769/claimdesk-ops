@@ -1,6 +1,6 @@
 # ClaimDesk 🚗
 
-The claims experience for car insurance — from first click to automation. Two separate apps (customer + ops) on one shared backend and database.
+The claims experience for car insurance — from first click to automation. Three separate apps (customer + ops + garage) on one shared backend and database.
 
 ## Run it (2 commands)
 
@@ -9,13 +9,14 @@ pip install -r requirements.txt
 python run.py
 ```
 
-That's it. All three services start:
+That's it. All four services start:
 
 | Part | What it is | Runs on |
 |---|---|---|
 | Customer app | Policyholder files & tracks a claim | http://localhost:3000 |
 | Ops app | Claims team works the queue | http://localhost:3001 |
-| Backend API + DB | Flask + SQLite, both apps and the judges' `check_practice.py` | http://localhost:8000 |
+| Garage app | Partner workshop sends verified repair estimates | http://localhost:3002 |
+| Backend API + DB | Flask + SQLite, all apps and the judges' `check_practice.py` | http://localhost:8000 |
 
 The database file (`claimdesk.db`) is created and seeded from `data/seed_claims.json` on first run. Data survives restarts; `POST /api/admin/reset` puts it back to exactly the seed data.
 
@@ -28,6 +29,7 @@ graph LR
     subgraph Apps
         C[Customer app<br/>:3000<br/>static HTML/JS]
         O[Ops app<br/>:3001<br/>static HTML/JS]
+        G[Garage app<br/>:3002<br/>static HTML/JS]
     end
     subgraph Backend
         A[Flask API<br/>:8000]
@@ -37,6 +39,7 @@ graph LR
     J[Judges' check_practice.py] --> A
     C -- JSON/HTTP --> A
     O -- JSON/HTTP --> A
+    G -- JSON/HTTP --> A
     A --> D
     A -.-> E
 ```
@@ -104,8 +107,20 @@ Runs the SLA job as of a given `now`. Applies S1–S3: reminders for docs-pendin
 #### `POST /api/customer/claims/<id>/confirmation`
 Resolves an NCB advisory (R6): the payout is smaller than the no-claim bonus the customer would lose, so *they* decide. Body: `{"policy_no": "...", "decision": "proceed" | "withdraw"}`. `proceed` resumes triage at R7/R8; `withdraw` closes the claim as `WITHDRAWN` with the no-claim bonus intact. Two-factor (claim ID + policy number) like every customer endpoint. Ops can also move a CCP claim manually (see transitions).
 
-#### Ops area authentication
-Ops-only endpoints (queue `GET /api/claims`, claim detail, timeline, status changes, notes) require the team passcode: header `X-Ops-Key: <passcode>`, default `claims-ops-2026`, override with the `CLAIMDESK_OPS_KEY` environment variable. The ops web app asks for it once per browser session. Contract endpoints used by the judges (`POST /api/claims`, `POST /api/admin/reset`, `POST /api/admin/run-sla`, `GET /api/meta`, `/api/policies`, `/api/garages`, customer views) stay keyless by design.
+#### `POST /api/claims/<id>/garage-request` (ops)
+Sends a verified claim (docs checked) from MANUAL_REVIEW / SENIOR_REVIEW to a workshop for an itemised, at-market estimate. The claim moves to `GARAGE_ESTIMATE_PENDING` and appears in that garage's portal.
+
+#### `GET /api/garage/jobs` · `POST /api/garage/jobs/<id>/estimate` (garage)
+The workshop's worklist and estimate submission. Headers: `X-Garage-Key` (default `garage-2026`, override with `CLAIMDESK_GARAGE_KEY`) + `X-Garage-Id` — a workshop only ever sees its own jobs, and sees car + damage + the customer's estimate to price against, never payout/IDV/premium data. The estimate is itemised (`{"lines": [{"item", "part_type", "amount_inr"}], "note"}`); the engine re-runs Part A (depreciation, zero-dep, deductible) on these verified numbers, the claim returns to MANUAL_REVIEW, and a `REVIEW_FLAG` fires if the verified total differs from the customer's estimate by more than 20%.
+
+#### Ops & garage authentication (demo mode)
+The ops app is **open by design** in this demo — anyone can click through the
+officer's workflow, which is the point of the demo. The garage portal keeps a
+light sign-in because it represents a *third party*: header `X-Garage-Key`
+(default `garage-2026`, override with `CLAIMDESK_GARAGE_KEY`) plus the
+workshop's own `X-Garage-Id`, so workshop G-01 only ever sees the cars sent
+to G-01. Two-factor claim tracking (`claim ID + policy number`) still
+protects every customer view and document upload.
 
 #### Status transitions
 Human status changes follow an allowed-transition map (`rules.TRANSITIONS`): e.g. `REJECT_RECOMMENDED` can go to `REJECTED`, `APPROVED` or `MANUAL_REVIEW`; terminal states (`REJECTED`, `SETTLED`, `AUTO_CLOSED`, `WITHDRAWN`) accept no further changes. Invalid moves get `409 invalid_transition`. Approving a claim overrides the engine's ₹0 (a human decision is the money): `approved_amount_inr` is set from the engine's stored breakdown.

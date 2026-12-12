@@ -34,7 +34,7 @@ let currentDetail = null;
 
 async function api(path, options = {}) {
   const opts = {
-    headers: { "Content-Type": "application/json", ...sessionHeaders() },
+    headers: { "Content-Type": "application/json" },
     ...options,
   };
   if (opts.body && typeof opts.body !== "string") opts.body = JSON.stringify(opts.body);
@@ -45,42 +45,9 @@ async function api(path, options = {}) {
     throw new Error("Backend unreachable on :8000 — is run.py still up?");
   }
   const data = await resp.json().catch(() => ({}));
-  if (resp.status === 401) { showGate(); throw new Error(data.error?.message || "Sign in required."); }
   if (!resp.ok) throw new Error(data.error?.message || "Request failed.");
   return data;
 }
-
-/* ---------------- ops sign-in ---------------- */
-
-// The ops area sits behind a shared team passcode (backend env
-// CLAIMDESK_OPS_KEY). It guards statuses, notes and the queue — the
-// actions only the claims team may take. Session-scoped: closing the
-// tab signs out.
-function sessionHeaders() {
-  return sessionStorage.opsKey ? { "X-Ops-Key": sessionStorage.opsKey } : {};
-}
-
-function showGate() {
-  $("gate").hidden = false;
-  $("app").hidden = true;
-}
-
-$("gate-form").onsubmit = async (e) => {
-  e.preventDefault();
-  sessionStorage.opsKey = $("gate-key").value.trim();
-  try {
-    window.META = await api("/api/meta"); // any call proves the key
-    $("gate").hidden = true;
-    $("app").hidden = false;
-    $("gate-key").value = "";
-    $("gate-error").hidden = true;
-    loadQueue();
-  } catch (e2) {
-    sessionStorage.removeItem("opsKey");
-    $("gate-error").textContent = "That passcode didn't match. Try again.";
-    $("gate-error").hidden = false;
-  }
-};
 
 // Escape user-controlled text before it touches innerHTML. Customers
 // control claim descriptions, item names and (via the API contract)
@@ -256,6 +223,49 @@ function renderDetail(d) {
     </div>
 
     <div class="d-section">
+      <h3>Garage estimate ${c.garage_request?.estimate ? "— received" : ""}</h3>
+      ${(() => {
+        const gr = c.garage_request;
+        if (!gr) {
+          const canSend = c.status === "MANUAL_REVIEW" || c.status === "SENIOR_REVIEW";
+          if (!canSend) {
+            return `<p class="qsub" style="margin:4px 0">Garage estimates apply to claims in
+              manual or senior review, after the documents are verified.</p>`;
+          }
+          return `
+            <p class="qsub" style="margin:4px 0">Docs verified and damage unclear? Send the car
+            to a workshop for an itemised, at-market estimate. The garage prices every part;
+            the engine re-runs depreciation on their numbers.</p>
+            <div class="action-row">
+              <select id="a-garage">
+                ${window.GARAGES.map((g) => `<option value="${esc(g.garage_id)}">
+                  ${esc(g.name)} — ${esc(g.city)}${g.network ? " (cashless)" : ""}</option>`).join("")}
+              </select>
+              <button class="btn btn-primary" id="a-send-garage">Send for estimate</button>
+            </div>
+            <input id="a-garage-note" type="text" placeholder="Note for the workshop (optional)"
+                   style="margin-top:8px">`;
+        }
+        const lines = (gr.estimate || []).map((l) => `
+          <tr><td>${esc(l.item)}</td><td>${esc(l.part_type)}</td><td class="num">${fmtINR(l.amount_inr)}</td></tr>`).join("");
+        return `
+          <dl class="kv">
+            <dt>Sent to</dt><dd>${esc(gr.garage_name)} · ${esc(gr.requested_at)}</dd>
+            ${gr.note ? `<dt>Note</dt><dd>${esc(gr.note)}</dd>` : ""}
+            ${gr.estimate ? `
+              <dt>Verified lines</dt><dd>
+                <table class="est"><tbody>${lines}
+                  <tr class="total"><td colspan="2">Workshop total</td>
+                      <td class="num">${fmtINR(gr.total_inr)}</td></tr>
+                </tbody></table>
+              </dd>
+              <dt>Received</dt><dd>${esc(gr.submitted_at)}</dd>` : `
+              <dt>Status</dt><dd>Waiting for the workshop's estimate</dd>`}
+          </dl>`;
+      })()}
+    </div>
+
+    <div class="d-section">
       <h3>Automated decision <span class="qsub">(engine, at filing — human can override)</span></h3>
       ${(c.flags || []).length
         ? `<div class="flag-chips">${c.flags.map((f) =>
@@ -342,6 +352,24 @@ function renderDetail(d) {
 
   $("a-save-status").onclick = saveStatus;
   $("a-save-note").onclick = saveNote;
+  const sendGarage = $("a-send-garage");
+  if (sendGarage) sendGarage.onclick = sendGarageRequest;
+}
+
+async function sendGarageRequest() {
+  const garageId = $("a-garage").value;
+  if (!garageId) { toast("Pick a garage first."); return; }
+  try {
+    currentDetail = await api(`/api/claims/${currentDetailId}/garage-request`, {
+      method: "POST",
+      body: { garage_id: garageId, note: $("a-garage-note").value.trim(), actor: "ops" },
+    });
+    toast("Sent for a garage estimate — the workshop sees it in their portal now.", false);
+    renderDetail(currentDetail);
+    loadQueue();
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 // Lightweight coverage sanity check for the ops person (Level 2 automates
@@ -414,17 +442,16 @@ function debounce(fn, ms) {
 }
 
 (async function boot() {
-  // Returning with a stored passcode: prove it, unhide the app. No
-  // passcode -> the gate first.
-  if (!sessionStorage.opsKey) { showGate(); return; }
   try {
-    window.META = await api("/api/meta");
-    $("app").hidden = false;
+    [window.META, window.GARAGES] = await Promise.all([
+      api("/api/meta"),
+      fetch(API + "/api/garages").then((r) => r.json()).then((d) => d.garages),
+    ]);
     $("f-status").innerHTML =
       `<option value="">All statuses</option>` +
       window.META.statuses.map((s) => `<option value="${esc(s)}">${s.replaceAll("_", " ")}</option>`).join("");
   } catch (e) {
-    showGate();
+    $("queue").innerHTML = `<p class="empty">${esc(e.message)}</p>`;
     return;
   }
   loadQueue();

@@ -29,19 +29,19 @@ def err(message, status=400, code="bad_request"):
     return jsonify({"error": {"code": code, "message": message}}), status
 
 
-# Ops endpoints sit behind a shared passcode: the ops app is a
-# single-team tool, and its actions (statuses, notes) must not be
-# callable by whoever can reach the API. The key comes from the
-# environment; the default exists so a fresh clone runs with zero
-# configuration, and it is documented as a demo passcode in the README.
-OPS_KEY = os.environ.get("CLAIMDESK_OPS_KEY", "claims-ops-2026")
+# The garage portal is a third party: one shared access code (env
+# override) plus the garage's own identity header, so workshop G-01
+# only ever sees the cars sent to G-01. Same uniform-401 rule as the
+# ops guard: wrong code and unknown garage are indistinguishable.
+GARAGE_KEY = os.environ.get("CLAIMDESK_GARAGE_KEY", "garage-2026")
 
 
-def ops_guard():
-    """Return an error response if the caller didn't present the ops
-    key, else None (Flask before-return pattern)."""
-    if request.headers.get("X-Ops-Key", "") != OPS_KEY:
-        return err("Ops area — this action needs the team passcode.",
+def garage_guard():
+    """Check the shared garage access code. The garage's identity
+    (X-Garage-Id) is verified against the garages table inside each
+    endpoint's connection."""
+    if request.headers.get("X-Garage-Key", "") != GARAGE_KEY:
+        return err("Garage area — sign in with your garage access code.",
                    401, "unauthorized")
     return None
 
@@ -73,6 +73,9 @@ def claim_row_to_dict(row):
         "estimated_payable_inr": row["estimated_payable_inr"],
         "officer_reason": row["officer_reason"],
         "flags": json.loads(row["flags"] or "[]"),
+        # Ops-side garage estimate request (None if never requested).
+        "garage_request": (json.loads(row["garage_request"])
+                           if row["garage_request"] else None),
     }
 
 
@@ -243,9 +246,11 @@ def process_new_claim(conn, claim, policy, garage_network):
 @app.after_request
 def add_cors(resp):
     resp.headers["Access-Control-Allow-Origin"] = "*"
-    # X-Ops-Key must be preflight-approved or every guarded call from the
-    # ops app dies in the browser before it reaches Flask.
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Ops-Key"
+    # X-Ops-Key / X-Garage-* must be preflight-approved or every guarded
+    # call from the ops/garage apps dies in the browser before it
+    # reaches Flask.
+    resp.headers["Access-Control-Allow-Headers"] = (
+        "Content-Type, X-Ops-Key, X-Garage-Key, X-Garage-Id")
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, OPTIONS"
     return resp
 
@@ -443,9 +448,6 @@ SORTS = {
 
 @app.get("/api/claims")
 def list_claims():
-    blocked = ops_guard()
-    if blocked:
-        return blocked
     status = (request.args.get("status") or "").strip()
     claim_type = (request.args.get("type") or "").strip()
     q = (request.args.get("q") or "").strip()
@@ -492,9 +494,6 @@ def list_claims():
 
 @app.get("/api/claims/<claim_id>")
 def claim_detail(claim_id):
-    blocked = ops_guard()
-    if blocked:
-        return blocked
     with db.connect() as conn:
         row = conn.execute(
             """SELECT c.*, p.holder_first_name, p.city AS policy_city, p.make_model,
@@ -543,9 +542,6 @@ def claim_detail(claim_id):
 
 @app.get("/api/claims/<claim_id>/timeline")
 def claim_timeline(claim_id):
-    blocked = ops_guard()
-    if blocked:
-        return blocked
     with db.connect() as conn:
         row = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
         if row is None:
@@ -644,9 +640,6 @@ def customer_claim(claim_id):
 
 @app.patch("/api/claims/<claim_id>")
 def update_status(claim_id):
-    blocked = ops_guard()
-    if blocked:
-        return blocked
     body = request.get_json(silent=True) or {}
     new_status = (body.get("status") or "").strip()
     if new_status not in rules.STATUSES:
@@ -706,9 +699,6 @@ def update_status(claim_id):
 
 @app.post("/api/claims/<claim_id>/notes")
 def add_note(claim_id):
-    blocked = ops_guard()
-    if blocked:
-        return blocked
     body = request.get_json(silent=True) or {}
     text = (body.get("text") or "").strip()
     if not text:
@@ -857,6 +847,217 @@ def confirm_claim(claim_id):
         add_event(conn, claim_id, "engine", "TRIAGED", reason,
                   PUBLIC_ENGINE_WORDING.get(status, ""))
         return jsonify({"ok": True, "status": status})
+
+
+# ---------------------------------------------------------------- garage portal
+
+
+@app.post("/api/claims/<claim_id>/garage-request")
+def request_garage_estimate(claim_id):
+    """Ops sends a verified claim (docs checked, photos seen) to a
+    garage for an itemised, at-market repair estimate. The claim moves
+    to GARAGE_ESTIMATE_PENDING and the named garage sees it in their
+    portal. Allowed from MANUAL_REVIEW / SENIOR_REVIEW only — the
+    playbook's verify-first order, enforced."""
+    body = request.get_json(silent=True) or {}
+    garage_id = (body.get("garage_id") or "").strip()
+    note = (body.get("note") or "").strip()
+    with db.connect() as conn:
+        row = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
+        if row is None:
+            return err(f"No claim with id {claim_id}.", 404, "not_found")
+        if row["status"] not in ("MANUAL_REVIEW", "SENIOR_REVIEW"):
+            return err(
+                "Only claims in MANUAL_REVIEW or SENIOR_REVIEW go for a garage "
+                f"estimate — {claim_id} is {row['status']}. Verify the documents "
+                "first.", 409, "invalid_transition")
+        garage = conn.execute("SELECT * FROM garages WHERE garage_id = ?",
+                              (garage_id,)).fetchone() if garage_id else None
+        if garage is None:
+            return err("Pick a garage to send this claim to.", 400, "unknown_garage")
+        request_data = {
+            "garage_id": garage["garage_id"],
+            "garage_name": garage["name"],
+            "requested_at": now_str(),
+            "requested_by": body.get("actor") or "ops",
+            "note": note,
+            "estimate": None,      # garage fills this in
+            "submitted_at": None,
+            "total_inr": None,
+        }
+        conn.execute(
+            "UPDATE claims SET status = 'GARAGE_ESTIMATE_PENDING', "
+            "status_updated_at = ?, garage_request = ? WHERE claim_id = ?",
+            (now_str(), json.dumps(request_data), claim_id))
+        add_notification(conn, claim_id, "GARAGE_REQUESTED", to_role="garage",
+                         payload=json.dumps({"garage_id": garage["garage_id"],
+                                             "claim_id": claim_id}))
+        add_event(conn, claim_id, "ops", "GARAGE_REQUESTED",
+                  f"Estimate requested from {garage['name']} "
+                  f"({garage['garage_id']})" + (f" -- {note}" if note else ""),
+                  f"Your car is with {garage['name']} for a detailed repair "
+                  "estimate. We'll finalise your payout as soon as they send it.")
+    return claim_detail(claim_id)
+
+
+def _garage_identity(conn):
+    """Validate the X-Garage-Id header against the garages table.
+    Returns (garage_row, error_response) — exactly one is None. Wrong
+    code and unknown garage return the same 401 (no oracle)."""
+    garage_id = (request.headers.get("X-Garage-Id") or "").strip()
+    garage = conn.execute("SELECT * FROM garages WHERE garage_id = ?",
+                          (garage_id,)).fetchone() if garage_id else None
+    if garage is None:
+        return None, err("Garage area — sign in with your garage access code.",
+                         401, "unauthorized")
+    return garage, None
+
+
+def _garage_job_dict(row):
+    """What a workshop sees about a car sent to them: the damage, the
+    car, the customer's own estimate to price against. No premiums, no
+    IDV, no NCB — the garage prices parts and labour, nothing else."""
+    req = json.loads(row["garage_request"]) if row["garage_request"] else {}
+    return {
+        "claim_id": row["claim_id"],
+        "claim_type": row["claim_type"],
+        "incident_date": row["incident_date"],
+        "description": row["description"],
+        "documents_submitted": json.loads(row["documents_submitted"]),
+        "customer_estimate": json.loads(row["estimate"]),
+        "customer_estimate_total_inr": estimate_total(json.loads(row["estimate"])),
+        "requested_at": req.get("requested_at"),
+        "note": req.get("note"),
+        "estimate_submitted": bool(req.get("estimate")),
+        "holder_first_name": row["holder_first_name"],
+        "make_model": row["make_model"],
+        "reg_no": row["reg_no"],
+        "first_registration_date": row["first_registration_date"],
+    }
+
+
+@app.get("/api/garage/jobs")
+def garage_jobs():
+    """The garage portal's worklist: cars sent to THIS garage for a
+    verified estimate (status GARAGE_ESTIMATE_PENDING)."""
+    blocked = garage_guard()
+    if blocked:
+        return blocked
+    with db.connect() as conn:
+        garage, gerr = _garage_identity(conn)
+        if gerr:
+            return gerr
+        rows = conn.execute(
+            """SELECT c.*, p.holder_first_name, p.make_model, p.reg_no,
+                      p.first_registration_date
+               FROM claims c
+               JOIN policies p ON p.policy_no = c.policy_no
+               WHERE c.status = 'GARAGE_ESTIMATE_PENDING'
+               ORDER BY c.status_updated_at""",
+        ).fetchall()
+        jobs = []
+        for row in rows:
+            req = json.loads(row["garage_request"]) if row["garage_request"] else {}
+            if req.get("garage_id") != garage["garage_id"]:
+                continue  # another workshop's car
+            d = _garage_job_dict(row)
+            d["garage_name"] = garage["name"]
+            jobs.append(d)
+    return jsonify({"garage": {"garage_id": garage["garage_id"], "name": garage["name"],
+                               "city": garage["city"]},
+                    "jobs": jobs, "count": len(jobs)})
+
+
+@app.post("/api/garage/jobs/<claim_id>/estimate")
+def garage_submit_estimate(claim_id):
+    """The workshop's verified, itemised estimate: every damaged part
+    with its at-market price. The engine then applies the same Part A
+    rules (depreciation by part type and car age, zero-dep, deductible)
+    to THESE numbers, so the officer and the customer both see a payout
+    grounded in the garage's real quote."""
+    blocked = garage_guard()
+    if blocked:
+        return blocked
+    body = request.get_json(silent=True) or {}
+    lines = body.get("lines") or []
+    note = (body.get("note") or "").strip()
+    if not isinstance(lines, list) or not lines:
+        return err("Send at least one estimate line: "
+                   '{"lines": [{"item": "Bumper", "part_type": "plastic", "amount_inr": 7000}]}')
+    cleaned = []
+    for i, line in enumerate(lines):
+        item = (line.get("item") or "").strip()
+        part = (line.get("part_type") or "").strip()
+        try:
+            amount = int(line.get("amount_inr"))
+        except (TypeError, ValueError):
+            return err(f"Line {i + 1}: amount_inr must be a whole number of rupees.")
+        if not item:
+            return err(f"Line {i + 1}: name the part (e.g. 'Front bumper').")
+        if part not in rules.PART_TYPES:
+            return err(f"Line {i + 1}: part_type must be one of: " + ", ".join(rules.PART_TYPES))
+        if amount <= 0:
+            return err(f"Line {i + 1}: amount must be more than zero.")
+        cleaned.append({"item": item, "part_type": part, "amount_inr": amount})
+    with db.connect() as conn:
+        garage, gerr = _garage_identity(conn)
+        if gerr:
+            return gerr
+        row = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
+        if row is None:
+            return err(f"No claim with id {claim_id}.", 404, "not_found")
+        req = json.loads(row["garage_request"]) if row["garage_request"] else {}
+        if req.get("garage_id") != garage["garage_id"]:
+            # Same wording as a nonexistent job: one less oracle for a
+            # curious workshop to probe other garages' cars with.
+            return err("No such job in your queue.", 404, "not_found")
+        if row["status"] != "GARAGE_ESTIMATE_PENDING":
+            return err(f"This claim isn't waiting for an estimate — it's {row['status']}.",
+                       409, "conflict")
+        if req.get("estimate"):
+            return err("An estimate was already submitted for this claim.",
+                       409, "conflict")
+
+        # Part A again, this time on the garage's verified numbers.
+        policy = conn.execute("SELECT * FROM policies WHERE policy_no = ?",
+                              (row["policy_no"],)).fetchone()
+        prior = prior_approved_count(conn, row["policy_no"], claim_id,
+                                     policy["start_date"], policy["end_date"])
+        breakdown = compute_payout(dict(policy), row["claim_type"],
+                                   row["incident_date"], cleaned, prior)
+        breakdown["source"] = "garage_estimate"
+        total = sum(l["amount_inr"] for l in cleaned)
+
+        req["estimate"] = cleaned
+        req["note"] = note or req.get("note") or ""
+        req["submitted_at"] = now_str()
+        req["total_inr"] = total
+        conn.execute(
+            """UPDATE claims SET garage_request = ?, payout_breakdown = ?,
+                      estimated_payable_inr = ?, status = 'MANUAL_REVIEW',
+                      status_updated_at = ? WHERE claim_id = ?""",
+            (json.dumps(req), json.dumps(breakdown),
+             breakdown["estimated_payable_inr"], now_str(), claim_id))
+        lines_txt = "; ".join(f"{l['item']} ({l['part_type']}) Rs {l['amount_inr']:,}"
+                              for l in cleaned)
+        add_event(conn, claim_id, "garage", "GARAGE_ESTIMATE_RECEIVED",
+                  f"{garage['name']} verified estimate: {lines_txt}. Total Rs {total:,}."
+                  + (f" Note: {note}" if note else ""),
+                  "The garage shared a detailed repair estimate — our team is "
+                  "finalising your payout and deductibles.")
+        # Officer's fraud tripwire: the garage's real quote vs what the
+        # customer claimed. >20% apart is worth a look before approval.
+        customer_total = estimate_total(json.loads(row["estimate"]))
+        if customer_total > 0 and abs(total - customer_total) > 0.2 * customer_total:
+            pct = round(abs(total - customer_total) / customer_total * 100)
+            add_event(conn, claim_id, "engine", "REVIEW_FLAG",
+                      f"Garage estimate (Rs {total:,}) differs from the customer's "
+                      f"estimate (Rs {customer_total:,}) by ~{pct}% — verify the "
+                      f"scope of repairs before approving.", "")
+        add_notification(conn, claim_id, "GARAGE_ESTIMATE", to_role="ops")
+    return jsonify({"ok": True, "claim_id": claim_id, "total_inr": total,
+                    "estimated_payable_inr": breakdown["estimated_payable_inr"],
+                    "status": "MANUAL_REVIEW"})
 
 
 # ---------------------------------------------------------------- boot

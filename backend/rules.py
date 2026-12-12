@@ -13,6 +13,7 @@ STATUSES = [
     "DOCS_PENDING",
     "MANUAL_REVIEW",
     "SENIOR_REVIEW",
+    "GARAGE_ESTIMATE_PENDING",  # ops sent the car in for a verified estimate
     "CUSTOMER_CONFIRMATION_PENDING",
     "FAST_TRACK_APPROVED",
     "APPROVED",
@@ -36,6 +37,11 @@ TRANSITIONS = {
                                       "APPROVED", "CUSTOMER_CONFIRMATION_PENDING",
                                       "REJECT_RECOMMENDED", "REJECTED"},
     "SENIOR_REVIEW":                 {"MANUAL_REVIEW", "APPROVED", "CUSTOMER_CONFIRMATION_PENDING",
+                                      "REJECT_RECOMMENDED", "REJECTED"},
+    # GARAGE_ESTIMATE_PENDING is deliberately NOT reachable via a plain
+    # status change: it is set only by POST .../garage-request, which
+    # also stores the request payload the garage portal needs.
+    "GARAGE_ESTIMATE_PENDING":       {"MANUAL_REVIEW", "SENIOR_REVIEW", "APPROVED",
                                       "REJECT_RECOMMENDED", "REJECTED"},
     "CUSTOMER_CONFIRMATION_PENDING": {"FAST_TRACK_APPROVED", "APPROVED", "MANUAL_REVIEW",
                                       "REJECT_RECOMMENDED", "REJECTED", "WITHDRAWN"},

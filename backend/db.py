@@ -60,7 +60,9 @@ CREATE TABLE IF NOT EXISTS claims (
     estimated_payable_inr INTEGER,      -- Part A engine result at filing
     payout_breakdown    TEXT,           -- JSON breakdown behind that estimate
     officer_reason      TEXT,           -- latest customer-facing reason from ops
-    flags               TEXT NOT NULL DEFAULT '[]'  -- B2 flags + triage flags (JSON)
+    flags               TEXT NOT NULL DEFAULT '[]', -- B2 flags + triage flags (JSON)
+    garage_request      TEXT            -- JSON: ops' estimate request to the
+                                        -- garage + the garage's verified lines
 );
 
 CREATE TABLE IF NOT EXISTS claim_events (
@@ -235,9 +237,21 @@ def init_db(force=False):
                           "garages", "policies"):
                 conn.execute(f"DROP TABLE IF EXISTS {table}")
         conn.executescript(SCHEMA)
+        _migrate(conn)
         empty = conn.execute("SELECT COUNT(*) FROM claims").fetchone()[0] == 0
         if empty:
             _seed(conn)
+
+
+def _migrate(conn):
+    """Lightweight column migration for databases created before a
+    feature landed. CREATE TABLE IF NOT EXISTS won't add columns to an
+    existing file, so a restart on an old claimdesk.db would otherwise
+    crash the new endpoints. ALTER TABLE is a no-op if run twice via the
+    duplicate-column check."""
+    have = {r[1] for r in conn.execute("PRAGMA table_info(claims)")}
+    if "garage_request" not in have:
+        conn.execute("ALTER TABLE claims ADD COLUMN garage_request TEXT")
 
 
 def next_claim_id(conn):

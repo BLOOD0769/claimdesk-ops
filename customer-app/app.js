@@ -21,6 +21,7 @@ const NEXT_STEPS = {
   DOCS_PENDING: "We're missing a few documents (listed above). Once they're in, the review can start.",
   MANUAL_REVIEW: "A claims officer is reviewing your claim right now.",
   SENIOR_REVIEW: "A senior officer is on it — larger or more complex claims get an extra pair of eyes.",
+  GARAGE_ESTIMATE_PENDING: "Your car is with the workshop for a detailed repair estimate. As soon as they send their prices, we finalise your payout and deductibles.",
   CUSTOMER_CONFIRMATION_PENDING: "We need your decision: the payout would be smaller than the No-Claim Bonus you'd lose at renewal. Your options are on the way.",
   FAST_TRACK_APPROVED: "Approved! Repairs can start at your network garage — cashless, you don't pay upfront.",
   APPROVED: "Approved. The garage can go ahead; the bill is settled with us directly.",
@@ -396,6 +397,9 @@ async function renderTrack(id, policyNo) {
           : pb?.zero_dep_applied
             ? "No depreciation applies — your policy's zero-depreciation add-on covers it."
             : "Each line is reduced by depreciation based on its material and your car's age.";
+      const source = pb?.source === "garage_estimate"
+        ? "Priced from the workshop's verified estimate of the damage. "
+        : "";
       const sub = settled ? "" : " This is an estimate to help you plan — the final amount is confirmed after review.";
       const lineRows = (pb?.lines || []).map((l) => `
         <tr>
@@ -407,7 +411,7 @@ async function renderTrack(id, policyNo) {
       payoutHtml = `
         <div class="payout-card">
           <h4>${headline}</h4>
-          <p class="payout-note">${note}${sub}</p>
+          <p class="payout-note">${source}${note}${sub}</p>
           ${pb && !settled ? `
           <details>
             <summary>How we get to that number</summary>

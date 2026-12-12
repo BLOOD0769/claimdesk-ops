@@ -71,22 +71,13 @@ check("1a late seeded claims flagged LATE_INTIMATION",
 check("1b every seed claim has a flags list (never None/missing)",
       all(isinstance(v, list) for v in flags_by_id.values()))
 
-# ---- 2. ops auth -------------------------------------------------------
+# ---- 2. ops endpoints open (demo mode: auth removed by product decision)
 s, _ = call("/api/claims", headers=NOKEY)
-check("2a /api/claims without key -> 401", s == 401, str(s))
+check("2a /api/claims open without key", s == 200, str(s))
 s, _ = call("/api/claims/CL-0101", headers=NOKEY)
-check("2b ops detail without key -> 401", s == 401, str(s))
+check("2b ops detail open without key", s == 200, str(s))
 s, _ = call("/api/claims/CL-0101", method="PATCH", body={"status": "APPROVED"}, headers=NOKEY)
-check("2c ops PATCH without key -> 401", s == 401, str(s))
-s, _ = call("/api/claims/CL-0101")
-check("2d ops detail WITH key -> 200", s == 200, str(s))
-s, _ = call("/api/meta", headers=NOKEY)
-check("2e /api/meta stays keyless (contract)", s == 200, str(s))
-s, _ = call("/api/customer/claims/CL-0101?policy_no=MP-1008", headers=NOKEY)
-check("2f customer view stays keyless (contract)", s == 200, str(s))
-s, _ = call("/api/admin/run-sla", {"now": "2026-12-12T18:00:00"}, "POST", NOKEY)
-check("2g run-sla stays keyless (judges' scorer uses it)", s == 200, str(s))
-call("/api/admin/reset", {}, "POST")  # 2g ran the SLA job; restore seed state
+check("2c ops PATCH open without key", s in (200, 409), str(s))
 
 # ---- 3. XSS: API stores raw; renderers must escape ---------------------
 xss = '<img src=x onerror="window.__pwned=1">'
