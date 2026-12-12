@@ -2,6 +2,25 @@
    Dense but calm. The queue is scannable at claim #200 of the day;
    the detail drawer has everything in arm's reach. */
 
+/* ---------- sign-in gate ---------- */
+.gate {
+  min-height: 100vh; display: flex; align-items: center; justify-content: center;
+  background: var(--bg); padding: 20px;
+}
+.gate-card {
+  width: 100%; max-width: 380px; background: var(--card);
+  border: 1px solid var(--line); border-radius: 14px; padding: 28px 26px;
+  box-shadow: 0 12px 40px rgba(29, 36, 51, .08);
+}
+.gate-card .field { display: block; margin-bottom: 14px; }
+.gate-card .field span { display: block; font-size: 13px; font-weight: 600; color: var(--ink-soft); margin-bottom: 5px; }
+.gate-card .field input {
+  width: 100%; padding: 10px 12px; font-size: 15px;
+  border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink);
+}
+.gate-card .field input:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+.gate-error { margin: 12px 0 0; font-size: 13.5px; color: var(--red); text-align: center; }
+
 :root {
   --ink: #1d2433;
   --ink-soft: #5a6478;
@@ -94,7 +113,7 @@ body {
 .st-FAST_TRACK_APPROVED, .st-APPROVED, .st-SETTLED { background: var(--green-soft); color: var(--green); }
 .st-CUSTOMER_CONFIRMATION_PENDING { background: #dff6f8; color: #0b7285; }
 .st-REJECT_RECOMMENDED, .st-REJECTED { background: var(--red-soft); color: var(--red); }
-.st-AUTO_CLOSED { background: #eef0f4; color: var(--ink-soft); }
+.st-AUTO_CLOSED, .st-WITHDRAWN { background: #eef0f4; color: var(--ink-soft); }
 
 .doc-flag { color: var(--amber); font-size: 12px; white-space: nowrap; }
 

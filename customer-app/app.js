@@ -28,6 +28,7 @@ const NEXT_STEPS = {
   REJECTED: "This claim was rejected after human review. The reason is in the timeline below.",
   SETTLED: "All done — the payment has been made.",
   AUTO_CLOSED: "Closed automatically after repeated reminders. Contact support if you'd like it reopened.",
+  WITHDRAWN: "You withdrew this claim — your No-Claim Bonus stays intact. You can file again anytime if you change your mind.",
 };
 
 const state = {
@@ -65,6 +66,17 @@ function toast(message, isError = true) {
   el.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.hidden = true; }, 4200);
+}
+
+// Escape user-controlled text before it touches innerHTML. Anything a
+// customer (or the contract API) can store — names, descriptions, claim
+// IDs, item names, notes, reasons — goes through this. Without it, a
+// filed claim like <img src=x onerror=...> would execute in whatever
+// browser renders it: the customer's, or the ops team's.
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
 }
 
 function fmtINR(n) {
@@ -151,9 +163,9 @@ $("btn-check-policy").onclick = async () => {
     $("policy-card").className = "confirm-card";
     $("policy-card").hidden = false;
     $("policy-card").innerHTML = `
-      <div class="name">✓ ${p.holder_first_name}'s ${p.make_model}</div>
-      <div class="meta">Policy ${p.policy_no} · ${p.reg_no} · IDV ${fmtINR(p.idv_inr)}</div>
-      <div class="meta">Covered ${p.start_date} to ${p.end_date}${p.zero_dep_addon ? " · zero-depreciation add-on" : ""}</div>`;
+      <div class="name">✓ ${esc(p.holder_first_name)}'s ${esc(p.make_model)}</div>
+      <div class="meta">Policy ${esc(p.policy_no)} · ${esc(p.reg_no)} · IDV ${fmtINR(p.idv_inr)}</div>
+      <div class="meta">Covered ${esc(p.start_date)} to ${esc(p.end_date)}${p.zero_dep_addon ? " · zero-depreciation add-on" : ""}</div>`;
   } catch (e) {
     state.policy = null;
     // A 404 here is usually a typo — but it's also the first moment an
@@ -203,10 +215,10 @@ async function renderGarages() {
     return;
   }
   el.innerHTML = list.map((g) => `
-    <div class="garage ${state.garageId === g.garage_id ? "selected" : ""}" data-id="${g.garage_id}" role="button" tabindex="0">
+    <div class="garage ${state.garageId === g.garage_id ? "selected" : ""}" data-id="${esc(g.garage_id)}" role="button" tabindex="0">
       <div>
-        <div class="g-name">${g.name}</div>
-        <div class="g-city">${g.city}</div>
+        <div class="g-name">${esc(g.name)}</div>
+        <div class="g-city">${esc(g.city)}</div>
       </div>
       <span class="chip ${g.network ? "chip-network" : "chip-out"}">${g.network ? "Cashless" : "Pay & reimburse"}</span>
     </div>`).join("");
@@ -221,8 +233,8 @@ function renderDocsChecklist() {
   const required = state.meta.required_documents[state.claimType] || [];
   $("docs-checklist").innerHTML = required.map((doc) => `
     <label class="doc-row check">
-      <input type="checkbox" data-doc="${doc}" ${state.docs.has(doc) ? "checked" : ""}>
-      <span>${DOC_LABELS[doc] || doc}</span>
+      <input type="checkbox" data-doc="${esc(doc)}" ${state.docs.has(doc) ? "checked" : ""}>
+      <span>${esc(DOC_LABELS[doc] || doc)}</span>
     </label>`).join("");
   $("docs-checklist").querySelectorAll("input").forEach((cb) => {
     cb.onchange = () => {
@@ -245,11 +257,11 @@ function renderEstimateLines() {
   }
   wrap.innerHTML = state.estimateLines.map((line, i) => `
     <div class="est-line">
-      <input type="text" placeholder="e.g. Rear bumper" data-i="${i}" data-k="item" value="${line.item}">
+      <input type="text" placeholder="e.g. Rear bumper" data-i="${i}" data-k="item" value="${esc(line.item)}">
       <select data-i="${i}" data-k="part_type">
         ${state.meta.part_types.map((pt) => `<option value="${pt}" ${pt === line.part_type ? "selected" : ""}>${pt}</option>`).join("")}
       </select>
-      <input type="number" min="0" placeholder="₹ amount" data-i="${i}" data-k="amount_inr" value="${line.amount_inr}">
+      <input type="number" min="0" placeholder="₹ amount" data-i="${i}" data-k="amount_inr" value="${esc(line.amount_inr)}">
       <button class="est-remove" type="button" data-i="${i}" title="Remove line">×</button>
     </div>`).join("");
   wrap.querySelectorAll("input, select").forEach((el) => {
@@ -387,7 +399,7 @@ async function renderTrack(id, policyNo) {
       const sub = settled ? "" : " This is an estimate to help you plan — the final amount is confirmed after review.";
       const lineRows = (pb?.lines || []).map((l) => `
         <tr>
-          <td>${l.item}</td>
+          <td>${esc(l.item)}</td>
           <td class="num">${fmtINR(l.amount_inr)}</td>
           <td class="num">${l.depreciation_percent ? "−" + l.depreciation_percent + "%" : "—"}</td>
           <td class="num">${fmtINR(l.payable_inr)}</td>
@@ -415,29 +427,50 @@ async function renderTrack(id, policyNo) {
     const officerHtml = d.officer_reason ? `
       <div class="officer-note">
         <h4>From the claims team</h4>
-        <div>${d.officer_reason}</div>
+        <div>${esc(d.officer_reason)}</div>
       </div>` : "";
+
+    // The NCB advisory decision: the engine paused here because the
+    // payout is smaller than the no-claim bonus the customer would
+    // lose. The promise was "your options are on the way" — these ARE
+    // the options, with the officer's numbers above.
+    let decisionHtml = "";
+    if (d.status === "CUSTOMER_CONFIRMATION_PENDING") {
+      decisionHtml = `
+        <div class="decision-card">
+          <h4>Your call: claim the repair, or keep your discount?</h4>
+          <p>Going ahead means we pay ${fmtINR(d.estimated_payable_inr || 0)} — and your
+             <strong>No-Claim Bonus resets to zero</strong> at renewal, which can cost
+             more than this repair. Withdrawing keeps your discount; you can always
+             file again later.</p>
+          <div class="decision-buttons">
+            <button class="btn btn-primary" id="btn-accept-claim" type="button">Go ahead with my claim</button>
+            <button class="btn" id="btn-withdraw-claim" type="button">I'll withdraw it</button>
+          </div>
+        </div>`;
+    }
 
     el.innerHTML = `
       <div class="card">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
           <div>
-            <div style="font-weight:700;font-size:17px">${d.claim_id} · ${d.claim_type} claim</div>
-            <div class="hint" style="margin:2px 0 0">${d.policy.make_model} · ${d.policy.reg_no} · incident on ${d.incident_date}</div>
+            <div style="font-weight:700;font-size:17px">${esc(d.claim_id)} · ${esc(d.claim_type)} claim</div>
+            <div class="hint" style="margin:2px 0 0">${esc(d.policy.make_model)} · ${esc(d.policy.reg_no)} · incident on ${esc(d.incident_date)}</div>
           </div>
-          <span class="status-chip st-${d.status}">${d.status.replaceAll("_", " ")}</span>
+          <span class="status-chip st-${esc(d.status)}">${esc(d.status.replaceAll("_", " "))}</span>
         </div>
 
         ${payoutHtml}
         ${officerHtml}
+        ${decisionHtml}
 
         ${missing.length ? `
           <div class="needed" style="margin-top:16px">
             <h4>We need something from you</h4>
             <div>Please send these documents when you can:</div>
-            <ul>${missing.map((m) => `<li>${DOC_LABELS[m] || m}
+            <ul>${missing.map((m) => `<li>${esc(DOC_LABELS[m] || m)}
               <button class="btn btn-ghost" style="padding:3px 10px;font-size:12px;margin-left:8px"
-                data-doc="${m}">I have this</button></li>`).join("")}</ul>
+                data-doc="${esc(m)}">I have this</button></li>`).join("")}</ul>
           </div>` : `
           <div class="needed ok" style="margin-top:16px">
             <h4>Nothing needed from you right now</h4>
@@ -453,8 +486,8 @@ async function renderTrack(id, policyNo) {
         <ul class="timeline">
           ${d.timeline.slice().reverse().map((ev) => `
             <li class="tl-item">
-              <div class="tl-when">${fmtWhen(ev.at)} · ${ev.by}</div>
-              <div class="tl-what">${ev.what}</div>
+              <div class="tl-when">${fmtWhen(ev.at)} · ${esc(ev.by)}</div>
+              <div class="tl-what">${esc(ev.what)}</div>
             </li>`).join("")}
         </ul>
       </div>`;
@@ -471,6 +504,25 @@ async function renderTrack(id, policyNo) {
         } catch (e2) { toast(e2.message); }
       };
     });
+    const accept = $("btn-accept-claim");
+    const withdraw = $("btn-withdraw-claim");
+    if (accept) accept.onclick = async () => {
+      try {
+        const r = await api(`/api/customer/claims/${encodeURIComponent(id)}/confirmation`,
+          { method: "POST", body: { policy_no: policyNo, decision: "proceed" } });
+        toast(r.status === "FAST_TRACK_APPROVED"
+          ? "Done — your claim is approved!" : "Thanks — we're on it.", false);
+        await renderTrack(id, policyNo);
+      } catch (e2) { toast(e2.message); }
+    };
+    if (withdraw) withdraw.onclick = async () => {
+      try {
+        await api(`/api/customer/claims/${encodeURIComponent(id)}/confirmation`,
+          { method: "POST", body: { policy_no: policyNo, decision: "withdraw" } });
+        toast("Your claim is withdrawn — your No-Claim Bonus stays intact.", false);
+        await renderTrack(id, policyNo);
+      } catch (e2) { toast(e2.message); }
+    };
   } catch (e) {
     el.innerHTML = `<div class="card"><p class="empty">We couldn't find a claim for those details.<br>
       Check both the claim ID (it looks like <strong>CL-0117</strong>) and the policy number you filed under — we need both to protect your claim.</p></div>`;

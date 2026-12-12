@@ -8,7 +8,10 @@ BASE = "http://localhost:8000"
 
 
 def get(path):
-    with urllib.request.urlopen(BASE + path, timeout=10) as r:
+    req = urllib.request.Request(
+        BASE + path,
+        headers={"X-Ops-Key": "claims-ops-2026"})  # queue + detail are ops-guarded
+    with urllib.request.urlopen(req, timeout=10) as r:
         return json.loads(r.read())
 
 
@@ -16,7 +19,8 @@ def post(path, body=None, method="POST"):
     req = urllib.request.Request(
         BASE + path, method=method,
         data=json.dumps(body or {}).encode(),
-        headers={"Content-Type": "application/json"})
+        headers={"Content-Type": "application/json",
+                 "X-Ops-Key": "claims-ops-2026"})  # statuses + notes are ops-guarded
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, json.loads(r.read())

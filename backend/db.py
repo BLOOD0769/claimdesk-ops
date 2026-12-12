@@ -10,6 +10,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from engine.flags import compute_flags
 from engine.payout import compute_payout
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -174,27 +175,28 @@ def _seed(conn):
 
         # Run the Part A payout engine for the estimate view. Seed claims
         # arrived with their own history, so rejected ones keep payout 0
-        # (an exclusion means nothing is payable — R2 will formalise this
-        # in Level 2's triage); everything else gets the engine's estimate,
-        # which reproduces every seed approved_amount_inr exactly.
+        # (an exclusion means nothing is payable); everything else gets
+        # the engine's estimate, which reproduces every seed
+        # approved_amount_inr exactly.
+        policy_row = conn.execute(
+            "SELECT * FROM policies WHERE policy_no = ?", (c["policy_no"],)
+        ).fetchone()
+        placeholders = ", ".join("?" for _ in ("FAST_TRACK_APPROVED", "APPROVED", "SETTLED"))
+        prior = conn.execute(
+            f"""SELECT COUNT(*) FROM claims
+                WHERE policy_no = ? AND claim_id != ?
+                  AND status IN ({placeholders})
+                  AND incident_date BETWEEN ? AND ?""",
+            (c["policy_no"], c["claim_id"], "FAST_TRACK_APPROVED",
+             "APPROVED", "SETTLED", policy_row["start_date"], policy_row["end_date"]),
+        ).fetchone()[0]
+        breakdown = None
         if c["status"] in ("REJECTED", "REJECT_RECOMMENDED"):
             conn.execute(
                 "UPDATE claims SET estimated_payable_inr = 0 WHERE claim_id = ?",
                 (c["claim_id"],),
             )
         else:
-            policy_row = conn.execute(
-                "SELECT * FROM policies WHERE policy_no = ?", (c["policy_no"],)
-            ).fetchone()
-            placeholders = ", ".join("?" for _ in ("FAST_TRACK_APPROVED", "APPROVED", "SETTLED"))
-            prior = conn.execute(
-                f"""SELECT COUNT(*) FROM claims
-                    WHERE policy_no = ? AND claim_id != ?
-                      AND status IN ({placeholders})
-                      AND incident_date BETWEEN ? AND ?""",
-                (c["policy_no"], c["claim_id"], "FAST_TRACK_APPROVED",
-                 "APPROVED", "SETTLED", policy_row["start_date"], policy_row["end_date"]),
-            ).fetchone()[0]
             breakdown = compute_payout(
                 dict(policy_row), c["claim_type"], c["incident_date"],
                 c.get("estimate", []), prior)
@@ -202,6 +204,25 @@ def _seed(conn):
                 "UPDATE claims SET estimated_payable_inr = ?, payout_breakdown = ? WHERE claim_id = ?",
                 (breakdown["estimated_payable_inr"], json.dumps(breakdown), c["claim_id"]),
             )
+
+        # B2 flags for seeded claims too — a claim's flags describe the
+        # claim (late report, duplicate, ...) regardless of how it arrived
+        # in the system. Without this, seeded DOCS_PENDING claims would
+        # silently skip R5 when their documents arrive and re-triage.
+        dups = conn.execute(
+            """SELECT COUNT(*) FROM claims
+               WHERE policy_no = ? AND claim_id != ?
+                 AND status NOT IN ('REJECTED', 'AUTO_CLOSED', 'WITHDRAWN')
+                 AND abs(julianday(incident_date) - julianday(?)) <= 3.0""",
+            (c["policy_no"], c["claim_id"], c["incident_date"]),
+        ).fetchone()[0]
+        gross = sum(int(l.get("amount_inr", 0)) for l in c.get("estimate", []))
+        payable = breakdown["estimated_payable_inr"] if breakdown else 0
+        flags = compute_flags(
+            dict(policy_row), c["claim_type"], c["incident_date"],
+            c["reported_at"], gross, payable, prior, dups)
+        conn.execute("UPDATE claims SET flags = ? WHERE claim_id = ?",
+                     (json.dumps(flags), c["claim_id"]))
     return today
 
 

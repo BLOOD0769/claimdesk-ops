@@ -9,11 +9,15 @@ FAIL = 0
 
 
 def call(path, body=None, method="GET"):
+    # Ops-key on every call: this suite exercises both the contract
+    # (keyless) and the ops area (guarded). The key is harmless on the
+    # contract endpoints and required on statuses/notes/queue.
     req = urllib.request.Request(
         BASE + path,
         method=method,
         data=json.dumps(body or {}).encode() if method != "GET" else None,
-        headers={"Content-Type": "application/json"})
+        headers={"Content-Type": "application/json",
+                 "X-Ops-Key": "claims-ops-2026"})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, json.loads(r.read())

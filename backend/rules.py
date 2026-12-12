@@ -20,7 +20,33 @@ STATUSES = [
     "REJECTED",
     "SETTLED",
     "AUTO_CLOSED",
+    "WITHDRAWN",   # customer chose to withdraw (e.g. after an NCB advisory)
 ]
+
+# Allowed status transitions for human (ops) actions. The engine is not
+# bound by this map at filing (it picks the first status); the SLA job's
+# AUTO_CLOSED and the customer's WITHDRAWN are validated by their own
+# preconditions. Terminals are terminal: refile instead of reopening.
+TRANSITIONS = {
+    "SUBMITTED":                     set(STATUSES) - {"SUBMITTED"},
+    "DOCS_PENDING":                  {"MANUAL_REVIEW", "SENIOR_REVIEW", "FAST_TRACK_APPROVED",
+                                      "CUSTOMER_CONFIRMATION_PENDING", "REJECT_RECOMMENDED",
+                                      "AUTO_CLOSED"},
+    "MANUAL_REVIEW":                 {"DOCS_PENDING", "SENIOR_REVIEW", "FAST_TRACK_APPROVED",
+                                      "APPROVED", "CUSTOMER_CONFIRMATION_PENDING",
+                                      "REJECT_RECOMMENDED", "REJECTED"},
+    "SENIOR_REVIEW":                 {"MANUAL_REVIEW", "APPROVED", "CUSTOMER_CONFIRMATION_PENDING",
+                                      "REJECT_RECOMMENDED", "REJECTED"},
+    "CUSTOMER_CONFIRMATION_PENDING": {"FAST_TRACK_APPROVED", "APPROVED", "MANUAL_REVIEW",
+                                      "REJECT_RECOMMENDED", "REJECTED", "WITHDRAWN"},
+    "FAST_TRACK_APPROVED":           {"APPROVED", "SETTLED", "MANUAL_REVIEW", "REJECTED"},
+    "APPROVED":                      {"SETTLED", "MANUAL_REVIEW", "REJECTED"},
+    "REJECT_RECOMMENDED":            {"REJECTED", "APPROVED", "MANUAL_REVIEW"},
+    "REJECTED":                      set(),
+    "SETTLED":                       set(),
+    "AUTO_CLOSED":                   set(),
+    "WITHDRAWN":                     set(),
+}
 
 # Statuses where the money is effectively confirmed (used by Level 2's
 # zero-dep 2-claim limit; kept here so both levels share one definition).

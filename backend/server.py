@@ -5,6 +5,7 @@ The three contract endpoints (POST /api/admin/reset, POST /api/claims,
 POST /api/admin/run-sla) are what the judges' check_practice.py calls.
 """
 import json
+import os
 from datetime import datetime
 
 from flask import Flask, jsonify, request
@@ -16,6 +17,7 @@ from clock import now_str, today_str  # one place that knows about time
 from engine import sla as engine_sla
 from engine.flags import compute_flags
 from engine.payout import compute_payout
+from engine.triage import FAST_TRACK_LIMIT_INR
 from engine.triage import triage
 
 app = Flask(__name__)
@@ -25,6 +27,23 @@ app = Flask(__name__)
 
 def err(message, status=400, code="bad_request"):
     return jsonify({"error": {"code": code, "message": message}}), status
+
+
+# Ops endpoints sit behind a shared passcode: the ops app is a
+# single-team tool, and its actions (statuses, notes) must not be
+# callable by whoever can reach the API. The key comes from the
+# environment; the default exists so a fresh clone runs with zero
+# configuration, and it is documented as a demo passcode in the README.
+OPS_KEY = os.environ.get("CLAIMDESK_OPS_KEY", "claims-ops-2026")
+
+
+def ops_guard():
+    """Return an error response if the caller didn't present the ops
+    key, else None (Flask before-return pattern)."""
+    if request.headers.get("X-Ops-Key", "") != OPS_KEY:
+        return err("Ops area — this action needs the team passcode.",
+                   401, "unauthorized")
+    return None
 
 
 def parse_date(value, field):
@@ -134,12 +153,13 @@ def prior_approved_count(conn, policy_no, claim_id, start_date, end_date):
 
 def duplicate_count(conn, policy_no, claim_id, incident_date):
     """B2 DUPLICATE_SUSPECTED input: other claims on this policy —
-    ignoring REJECTED and AUTO_CLOSED ones — whose incident date falls
-    within 3 days (inclusive) of this claim's."""
+    ignoring REJECTED, AUTO_CLOSED and WITHDRAWN ones (a withdrawn claim
+    wasn't paid; filing again is the customer changing their mind, not a
+    duplicate) — whose incident date falls within 3 days (inclusive)."""
     return conn.execute(
         """SELECT COUNT(*) FROM claims
            WHERE policy_no = ? AND claim_id != ?
-             AND status NOT IN ('REJECTED', 'AUTO_CLOSED')
+             AND status NOT IN ('REJECTED', 'AUTO_CLOSED', 'WITHDRAWN')
              AND abs(julianday(incident_date) - julianday(?)) <= 3.0""",
         (policy_no, claim_id, incident_date)).fetchone()[0]
 
@@ -195,6 +215,26 @@ def process_new_claim(conn, claim, policy, garage_network):
     # customer sees a plain sentence (nothing at all for rejections).
     add_event(conn, claim["claim_id"], "engine", "TRIAGED", reason,
               PUBLIC_ENGINE_WORDING.get(status, ""))
+
+    # Split-loss watch (fraud vector): one repair broken into several
+    # small claims can ride under the fast-track limit. The playbook's
+    # R7 is payout-based, so the status stays per spec — but ops gets an
+    # audit-line with the combined exposure before they bless it.
+    if payable <= 25_000:
+        siblings = conn.execute(
+            """SELECT claim_id, estimated_payable_inr FROM claims
+               WHERE policy_no = ? AND claim_id != ?
+                 AND status NOT IN ('REJECTED', 'AUTO_CLOSED', 'WITHDRAWN')
+                 AND abs(julianday(incident_date) - julianday(?)) <= 30.0""",
+            (claim["policy_no"], claim["claim_id"], claim["incident_date"])).fetchall()
+        combined = payable + sum(s["estimated_payable_inr"] or 0 for s in siblings)
+        if combined > 25_000:
+            ids = ", ".join(s["claim_id"] for s in siblings)
+            add_event(conn, claim["claim_id"], "engine", "REVIEW_FLAG",
+                      f"Possible split loss: this payout (Rs {payable:,}) plus recent "
+                      f"claims on this policy ({ids or 'none'}) totals Rs {combined:,} "
+                      f"— above the Rs 25,000 fast-track limit. Verify the repairs "
+                      f"aren't one loss split into parts.", "")
     return status, all_flags, payable
 
 
@@ -203,7 +243,9 @@ def process_new_claim(conn, claim, policy, garage_network):
 @app.after_request
 def add_cors(resp):
     resp.headers["Access-Control-Allow-Origin"] = "*"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    # X-Ops-Key must be preflight-approved or every guarded call from the
+    # ops app dies in the browser before it reaches Flask.
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Ops-Key"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, OPTIONS"
     return resp
 
@@ -401,6 +443,9 @@ SORTS = {
 
 @app.get("/api/claims")
 def list_claims():
+    blocked = ops_guard()
+    if blocked:
+        return blocked
     status = (request.args.get("status") or "").strip()
     claim_type = (request.args.get("type") or "").strip()
     q = (request.args.get("q") or "").strip()
@@ -447,6 +492,9 @@ def list_claims():
 
 @app.get("/api/claims/<claim_id>")
 def claim_detail(claim_id):
+    blocked = ops_guard()
+    if blocked:
+        return blocked
     with db.connect() as conn:
         row = conn.execute(
             """SELECT c.*, p.holder_first_name, p.city AS policy_city, p.make_model,
@@ -495,6 +543,9 @@ def claim_detail(claim_id):
 
 @app.get("/api/claims/<claim_id>/timeline")
 def claim_timeline(claim_id):
+    blocked = ops_guard()
+    if blocked:
+        return blocked
     with db.connect() as conn:
         row = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
         if row is None:
@@ -593,25 +644,45 @@ def customer_claim(claim_id):
 
 @app.patch("/api/claims/<claim_id>")
 def update_status(claim_id):
+    blocked = ops_guard()
+    if blocked:
+        return blocked
     body = request.get_json(silent=True) or {}
     new_status = (body.get("status") or "").strip()
     if new_status not in rules.STATUSES:
         return err("Unknown status. Pick from: " + ", ".join(rules.STATUSES))
     with db.connect() as conn:
-        row = conn.execute("SELECT status, officer_reason FROM claims WHERE claim_id = ?",
+        row = conn.execute("SELECT status, officer_reason, payout_breakdown, "
+                           "approved_amount_inr FROM claims WHERE claim_id = ?",
                            (claim_id,)).fetchone()
         if row is None:
             return err(f"No claim with id {claim_id}.", 404, "not_found")
         old = row["status"]
         if old == new_status:
             return err(f"Claim is already {new_status}.", 409, "conflict")
+        allowed = rules.TRANSITIONS.get(old, set())
+        if new_status not in allowed:
+            return err(
+                f"A claim in {old} can't move straight to {new_status}. "
+                f"Allowed next steps: " + (", ".join(sorted(allowed)) or "none — this status is final"),
+                409, "invalid_transition")
         # The reason is customer-facing by product decision: it explains
         # the decision to the policyholder. Notes remain internal.
         reason = (body.get("reason") or "").strip()
         officer_reason = reason or row["officer_reason"]
+        # A human approving a claim the engine scored ₹0 (e.g. overriding
+        # a rejection recommendation) pays what the engine's breakdown
+        # said it would — not zero. The human decision is the money.
+        approved_amount = row["approved_amount_inr"]
+        if new_status in rules.APPROVED_LIKE and approved_amount is None:
+            payable = None
+            if row["payout_breakdown"]:
+                payable = json.loads(row["payout_breakdown"]).get("estimated_payable_inr")
+            approved_amount = payable if payable is not None else 0
         conn.execute(
-            "UPDATE claims SET status = ?, status_updated_at = ?, officer_reason = ? WHERE claim_id = ?",
-            (new_status, now_str(), officer_reason, claim_id))
+            "UPDATE claims SET status = ?, status_updated_at = ?, officer_reason = ?, "
+            "approved_amount_inr = ? WHERE claim_id = ?",
+            (new_status, now_str(), officer_reason, approved_amount, claim_id))
         detail = f"Status changed from {old} to {new_status}"
         public = f"Moved from {old} to {new_status}"
         if reason:
@@ -621,11 +692,23 @@ def update_status(claim_id):
         # reason; internal note text never reaches them.
         add_event(conn, claim_id, body.get("actor") or "ops", "STATUS_CHANGED",
                   detail, public)
+        # B4 for human decisions: approvals tell the customer, docs-pending
+        # nudges, NCB advisories — and rejections still send NOTHING
+        # automatically (a human has chosen the words offline, or will).
+        template = {"DOCS_PENDING": "DOCS_MISSING",
+                    "FAST_TRACK_APPROVED": "APPROVED",
+                    "APPROVED": "APPROVED",
+                    "CUSTOMER_CONFIRMATION_PENDING": "NCB_ADVISORY"}.get(new_status)
+        if template:
+            add_notification(conn, claim_id, template)
     return claim_detail(claim_id)
 
 
 @app.post("/api/claims/<claim_id>/notes")
 def add_note(claim_id):
+    blocked = ops_guard()
+    if blocked:
+        return blocked
     body = request.get_json(silent=True) or {}
     text = (body.get("text") or "").strip()
     if not text:
@@ -674,38 +757,106 @@ def add_documents(claim_id):
                   "You sent: " + ", ".join(added))
         missing = rules.missing_documents(row["claim_type"], submitted)
 
-        # Docs complete on a DOCS_PENDING claim -> re-triage. R1/R2 were
-        # already clean when it first landed in DOCS_PENDING, and R3 now
-        # passes, so the claim resumes at R4 with the same payout, flags
-        # and declarations. (A DOCS_PENDING claim the engine never saw —
-        # seeded ones — stays put for ops to move.)
+        # Docs complete on a DOCS_PENDING claim -> re-triage from scratch.
+        # Flags are RECOMPUTED, never reused: a seeded claim reported 25
+        # days late must hit R5 (LATE_INTIMATION) here exactly as it would
+        # have at filing. The full R1-R8 chain runs — R1/R2 re-checks are
+        # free (policy and declarations haven't changed) and it keeps one
+        # code path for engine-trialed and seeded claims alike.
         claim = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
-        if not missing and claim["status"] == "DOCS_PENDING" and claim["payout_breakdown"]:
+        if not missing and claim["status"] in ("DOCS_PENDING", "SUBMITTED") and claim["payout_breakdown"]:
             policy = conn.execute("SELECT * FROM policies WHERE policy_no = ?",
                                   (claim["policy_no"],)).fetchone()
             garage = conn.execute("SELECT network FROM garages WHERE garage_id = ?",
                                   (claim["garage_id"],)).fetchone()
             breakdown = json.loads(claim["payout_breakdown"])
             payable = breakdown["estimated_payable_inr"]
+            prior = prior_approved_count(conn, claim["policy_no"], claim_id,
+                                         policy["start_date"], policy["end_date"])
+            fresh_flags = compute_flags(
+                dict(policy), claim["claim_type"], claim["incident_date"],
+                claim["reported_at"], breakdown["gross_estimate_inr"], payable,
+                prior, duplicate_count(conn, claim["policy_no"], claim_id,
+                                       claim["incident_date"]))
             status, extra_flags, reason = triage(
                 dict(policy), claim["incident_date"],
                 json.loads(claim["declarations"]), claim["claim_type"],
-                [], json.loads(claim["flags"] or "[]"), payable,
-                bool(garage and garage["network"]))
-            if extra_flags:
-                merged = json.loads(claim["flags"] or "[]")
-                merged += [f for f in extra_flags if f not in merged]
-                conn.execute("UPDATE claims SET flags = ? WHERE claim_id = ?",
-                             (json.dumps(merged), claim_id))
+                [], fresh_flags, payable, bool(garage and garage["network"]))
+            all_flags = fresh_flags + [f for f in extra_flags if f not in fresh_flags]
+            if status == "REJECT_RECOMMENDED":
+                payable = 0
             conn.execute(
-                "UPDATE claims SET status = ?, status_updated_at = ? WHERE claim_id = ?",
-                (status, now_str(), claim_id))
+                """UPDATE claims SET status = ?, status_updated_at = ?,
+                          estimated_payable_inr = ?, flags = ? WHERE claim_id = ?""",
+                (status, now_str(), payable, json.dumps(all_flags), claim_id))
             template = CONTRACT_TEMPLATES.get(status)
             if template:
                 add_notification(conn, claim_id, template)
             add_event(conn, claim_id, "engine", "TRIAGED", reason,
                       PUBLIC_ENGINE_WORDING.get(status, ""))
     return jsonify({"ok": True, "documents_submitted": submitted, "missing_documents": missing})
+
+
+@app.post("/api/customer/claims/<claim_id>/confirmation")
+def confirm_claim(claim_id):
+    """Resolve an NCB advisory (R6): the customer was told the payout is
+    smaller than the no-claim bonus they'd lose — now they decide.
+      proceed  -> the claim resumes at R7 (fast-track or manual review)
+      withdraw -> the claim closes as WITHDRAWN, NCB stays intact
+    Two-factor like every customer write: claim ID + policy number."""
+    body = request.get_json(silent=True) or {}
+    policy_no = (body.get("policy_no") or "").strip().upper()
+    decision = (body.get("decision") or "").strip().lower()
+    if not policy_no:
+        return err("Send policy_no — we verify the claim ID and policy together.",
+                   400, "missing_policy_no")
+    if decision not in ("proceed", "withdraw"):
+        return err('decision must be "proceed" or "withdraw".')
+    with db.connect() as conn:
+        row = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
+        if row is None or row["policy_no"].strip().upper() != policy_no:
+            return err("No claim found for those details.", 404, "not_found")
+        if row["status"] != "CUSTOMER_CONFIRMATION_PENDING":
+            return err(f"This claim isn't waiting for a confirmation — it's {row['status']}.",
+                       409, "conflict")
+        now = now_str()
+        if decision == "withdraw":
+            conn.execute(
+                "UPDATE claims SET status = 'WITHDRAWN', status_updated_at = ? WHERE claim_id = ?",
+                (now, claim_id))
+            add_event(conn, claim_id, "customer", "WITHDRAWN",
+                      "Customer withdrew the claim after the NCB advisory",
+                      "You chose to withdraw this claim. Your No-Claim Bonus stays "
+                      "intact, and you can file again anytime.")
+            return jsonify({"ok": True, "status": "WITHDRAWN"})
+
+        # proceed: the advisory question was only ever "is it worth it?"
+        # — with that answered yes, the claim resumes at R7 (small claim
+        # at a network garage -> fast track) or R8.
+        policy = conn.execute("SELECT * FROM policies WHERE policy_no = ?",
+                              (policy_no,)).fetchone()
+        garage = conn.execute("SELECT network FROM garages WHERE garage_id = ?",
+                              (row["garage_id"],)).fetchone()
+        breakdown = json.loads(row["payout_breakdown"]) if row["payout_breakdown"] else {}
+        payable = breakdown.get("estimated_payable_inr", row["estimated_payable_inr"] or 0)
+        if payable <= FAST_TRACK_LIMIT_INR and garage and garage["network"]:
+            status = "FAST_TRACK_APPROVED"
+            reason = (f"R7: customer accepted the NCB advisory; payout "
+                      f"Rs {payable:,} <= Rs {FAST_TRACK_LIMIT_INR:,} at a "
+                      f"network garage -> fast track")
+        else:
+            status = "MANUAL_REVIEW"
+            reason = (f"R8: customer accepted the NCB advisory; payout "
+                      f"Rs {payable:,} needs a human sign-off")
+        conn.execute(
+            "UPDATE claims SET status = ?, status_updated_at = ? WHERE claim_id = ?",
+            (status, now, claim_id))
+        template = CONTRACT_TEMPLATES.get(status)
+        if template:
+            add_notification(conn, claim_id, template)
+        add_event(conn, claim_id, "engine", "TRIAGED", reason,
+                  PUBLIC_ENGINE_WORDING.get(status, ""))
+        return jsonify({"ok": True, "status": status})
 
 
 # ---------------------------------------------------------------- boot

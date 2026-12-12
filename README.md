@@ -97,9 +97,18 @@ Files a new claim. Body is one claim object, same shape as `data/practice_claims
 ```
 
 #### `POST /api/admin/run-sla`
-Runs the SLA job as of a given `now`. Applies S1–S3: reminders for docs-pending claims (72h cadence, max 3), auto-close after 3 reminders + 15 days, breach alerts for reviews older than 48h (one per status episode). Deterministic — the same `now` always produces the same actions; the job also runs on a schedule (every 6h, configurable via `CLAIMDESK_SLA_INTERVAL`).
+Runs the SLA job as of a given `now`. Applies S1–S3: reminders for docs-pending claims (72h cadence, max 3), auto-close after 3 reminders + 15 days, breach alerts for reviews older than 48h (one per status episode, including `CUSTOMER_CONFIRMATION_PENDING` so a customer who never answers still gets followed up). Deterministic — the same `now` always produces the same actions; the job also runs on a schedule (every 6h, configurable via `CLAIMDESK_SLA_INTERVAL`).
 - **Request body:** `{"now": "2026-12-12T18:00:00"}`
 - **Response:** `{"actions": [{"claim_id": "CL-0111", "action": "REMINDER_SENT"}]}`
+
+#### `POST /api/customer/claims/<id>/confirmation`
+Resolves an NCB advisory (R6): the payout is smaller than the no-claim bonus the customer would lose, so *they* decide. Body: `{"policy_no": "...", "decision": "proceed" | "withdraw"}`. `proceed` resumes triage at R7/R8; `withdraw` closes the claim as `WITHDRAWN` with the no-claim bonus intact. Two-factor (claim ID + policy number) like every customer endpoint. Ops can also move a CCP claim manually (see transitions).
+
+#### Ops area authentication
+Ops-only endpoints (queue `GET /api/claims`, claim detail, timeline, status changes, notes) require the team passcode: header `X-Ops-Key: <passcode>`, default `claims-ops-2026`, override with the `CLAIMDESK_OPS_KEY` environment variable. The ops web app asks for it once per browser session. Contract endpoints used by the judges (`POST /api/claims`, `POST /api/admin/reset`, `POST /api/admin/run-sla`, `GET /api/meta`, `/api/policies`, `/api/garages`, customer views) stay keyless by design.
+
+#### Status transitions
+Human status changes follow an allowed-transition map (`rules.TRANSITIONS`): e.g. `REJECT_RECOMMENDED` can go to `REJECTED`, `APPROVED` or `MANUAL_REVIEW`; terminal states (`REJECTED`, `SETTLED`, `AUTO_CLOSED`, `WITHDRAWN`) accept no further changes. Invalid moves get `409 invalid_transition`. Approving a claim overrides the engine's ₹0 (a human decision is the money): `approved_amount_inr` is set from the engine's stored breakdown.
 
 ### App endpoints
 

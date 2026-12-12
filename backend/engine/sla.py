@@ -39,7 +39,8 @@ def run_sla(conn, now):
         """SELECT claim_id, status, status_updated_at, reminders_sent,
                   last_reminder_at
            FROM claims
-           WHERE status IN ('DOCS_PENDING', 'MANUAL_REVIEW', 'SENIOR_REVIEW')
+           WHERE status IN ('DOCS_PENDING', 'MANUAL_REVIEW', 'SENIOR_REVIEW',
+                            'CUSTOMER_CONFIRMATION_PENDING')
            ORDER BY claim_id""").fetchall()
 
     for c in claims:
@@ -94,7 +95,10 @@ def run_sla(conn, now):
                      "Reminder: we're still waiting for your documents."))
                 actions.append({"claim_id": cid, "action": "REMINDER_SENT"})
 
-        else:  # MANUAL_REVIEW or SENIOR_REVIEW -> S3
+        else:  # MANUAL_REVIEW / SENIOR_REVIEW / CUSTOMER_CONFIRMATION_PENDING -> S3
+            # CCP included: the customer owns the decision, but if they
+            # never answer, ops must still be nudged to follow up — a
+            # paused claim is not a forgotten one.
             if status_at and now_dt - status_at > timedelta(hours=BREACH_AFTER_HOURS):
                 # One breach alert per episode: skip if we already raised
                 # one since this status was set.

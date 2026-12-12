@@ -33,7 +33,10 @@ let currentDetail = null;
 /* ---------------- helpers ---------------- */
 
 async function api(path, options = {}) {
-  const opts = { headers: { "Content-Type": "application/json" }, ...options };
+  const opts = {
+    headers: { "Content-Type": "application/json", ...sessionHeaders() },
+    ...options,
+  };
   if (opts.body && typeof opts.body !== "string") opts.body = JSON.stringify(opts.body);
   let resp;
   try {
@@ -42,8 +45,51 @@ async function api(path, options = {}) {
     throw new Error("Backend unreachable on :8000 — is run.py still up?");
   }
   const data = await resp.json().catch(() => ({}));
+  if (resp.status === 401) { showGate(); throw new Error(data.error?.message || "Sign in required."); }
   if (!resp.ok) throw new Error(data.error?.message || "Request failed.");
   return data;
+}
+
+/* ---------------- ops sign-in ---------------- */
+
+// The ops area sits behind a shared team passcode (backend env
+// CLAIMDESK_OPS_KEY). It guards statuses, notes and the queue — the
+// actions only the claims team may take. Session-scoped: closing the
+// tab signs out.
+function sessionHeaders() {
+  return sessionStorage.opsKey ? { "X-Ops-Key": sessionStorage.opsKey } : {};
+}
+
+function showGate() {
+  $("gate").hidden = false;
+  $("app").hidden = true;
+}
+
+$("gate-form").onsubmit = async (e) => {
+  e.preventDefault();
+  sessionStorage.opsKey = $("gate-key").value.trim();
+  try {
+    window.META = await api("/api/meta"); // any call proves the key
+    $("gate").hidden = true;
+    $("app").hidden = false;
+    $("gate-key").value = "";
+    $("gate-error").hidden = true;
+    loadQueue();
+  } catch (e2) {
+    sessionStorage.removeItem("opsKey");
+    $("gate-error").textContent = "That passcode didn't match. Try again.";
+    $("gate-error").hidden = false;
+  }
+};
+
+// Escape user-controlled text before it touches innerHTML. Customers
+// control claim descriptions, item names and (via the API contract)
+// even claim IDs — without this, filing a claim is enough to run
+// script in the OPS team's browser. Everything rendered goes through esc().
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
 }
 
 let toastTimer;
@@ -119,14 +165,14 @@ function renderQueue(claims) {
         ${claims.map((c) => {
           const days = daysWaiting(c.status_updated_at);
           return `
-          <tr data-id="${c.claim_id}">
-            <td data-label="Claim"><span class="qid">${c.claim_id}</span>
-              ${openClaims(c) ? `<div class="doc-flag">${openClaims(c)}</div>` : ""}</td>
-            <td data-label="Holder">${c.holder_first_name}
-              <div class="qsub">${c.policy_no} · ${c.make_model}</div></td>
-            <td data-label="Type">${c.claim_type}</td>
-            <td data-label="Status"><span class="status-chip st-${c.status}">${c.status.replaceAll("_", " ")}</span></td>
-            <td data-label="Garage">${c.garage_name}
+          <tr data-id="${esc(c.claim_id)}">
+            <td data-label="Claim"><span class="qid">${esc(c.claim_id)}</span>
+              ${openClaims(c) ? `<div class="doc-flag">${esc(openClaims(c))}</div>` : ""}</td>
+            <td data-label="Holder">${esc(c.holder_first_name)}
+              <div class="qsub">${esc(c.policy_no)} · ${esc(c.make_model)}</div></td>
+            <td data-label="Type">${esc(c.claim_type)}</td>
+            <td data-label="Status"><span class="status-chip st-${esc(c.status)}">${esc(c.status.replaceAll("_", " "))}</span></td>
+            <td data-label="Garage">${esc(c.garage_name)}
               <div class="qsub">${c.garage_network ? "network · cashless" : "out of network"}</div></td>
             <td class="num" data-label="Estimate">${c.estimate_total_inr ? fmtINR(c.estimate_total_inr) : "—"}</td>
             <td data-label="Reported">${fmtWhen(c.reported_at)}</td>
@@ -172,24 +218,24 @@ function closeDetail() {
 function renderDetail(d) {
   const c = d.claim, p = d.policy, g = d.garage;
   $("d-title").textContent = c.claim_id;
-  $("d-sub").innerHTML = `<span class="status-chip st-${c.status}">${c.status.replaceAll("_", " ")}</span>
-    &nbsp; ${c.claim_type} · reported ${fmtWhen(c.reported_at)}`;
+  $("d-sub").innerHTML = `<span class="status-chip st-${esc(c.status)}">${esc(c.status.replaceAll("_", " "))}</span>
+    &nbsp; ${esc(c.claim_type)} · reported ${fmtWhen(c.reported_at)}`;
 
   const submitted = new Set(c.documents_submitted);
   const docsHtml = d.required_documents.map((doc) => `
     <span class="doc-chip ${submitted.has(doc) ? "" : "missing"}">
-      ${submitted.has(doc) ? "✓" : "✗"} ${DOC_LABELS[doc] || doc}
+      ${submitted.has(doc) ? "✓" : "✗"} ${esc(DOC_LABELS[doc] || doc)}
     </span>`).join("");
   const extra = c.documents_submitted.filter((x) => !d.required_documents.includes(x));
-  const extraHtml = extra.map((doc) => `<span class="doc-chip">+ ${DOC_LABELS[doc] || doc}</span>`).join("");
+  const extraHtml = extra.map((doc) => `<span class="doc-chip">+ ${esc(DOC_LABELS[doc] || doc)}</span>`).join("");
 
   const estRows = c.estimate.map((l) => `
-    <tr><td>${l.item}</td><td>${l.part_type}</td><td class="num">${fmtINR(l.amount_inr)}</td></tr>`).join("");
+    <tr><td>${esc(l.item)}</td><td>${esc(l.part_type)}</td><td class="num">${fmtINR(l.amount_inr)}</td></tr>`).join("");
 
   const notesHtml = d.notes.length
     ? d.notes.map((n) => `
-        <div class="note-card">${n.text}
-          <div class="n-meta">${n.author} · ${fmtWhen(n.at)}</div></div>`).join("")
+        <div class="note-card">${esc(n.text)}
+          <div class="n-meta">${esc(n.author)} · ${fmtWhen(n.at)}</div></div>`).join("")
     : `<p class="qsub" style="margin:4px 0">No internal notes yet.</p>`;
 
   $("d-body").innerHTML = `
@@ -204,7 +250,7 @@ function renderDetail(d) {
         <button class="btn btn-primary" id="a-save-status">Save status</button>
       </div>
       <input id="a-reason" type="text" placeholder="Reason for the change — the customer sees this"
-             style="margin-top:8px" value="${c.officer_reason || ""}">
+             style="margin-top:8px" value="${esc(c.officer_reason || "")}">
       <textarea id="a-note" rows="2" placeholder="Internal note (customer never sees these)…" style="margin-top:8px"></textarea>
       <button class="btn" id="a-save-note" style="margin-top:8px">Add note</button>
     </div>
@@ -213,11 +259,11 @@ function renderDetail(d) {
       <h3>Automated decision <span class="qsub">(engine, at filing — human can override)</span></h3>
       ${(c.flags || []).length
         ? `<div class="flag-chips">${c.flags.map((f) =>
-            `<span class="flag-chip">${FLAG_LABELS[f] || f}</span>`).join("")}</div>`
+            `<span class="flag-chip">${esc(FLAG_LABELS[f] || f)}</span>`).join("")}</div>`
         : `<p class="qsub" style="margin:4px 0">No flags raised.</p>`}
       ${(() => {
         const t = d.events.filter((e) => e.action === "TRIAGED").slice(-1)[0];
-        return t ? `<p class="triage-reason">${t.detail}</p>`
+        return t ? `<p class="triage-reason">${esc(t.detail)}</p>`
                  : `<p class="qsub" style="margin:4px 0">Trialed manually (filed before the engine landed).</p>`;
       })()}
     </div>
@@ -225,9 +271,9 @@ function renderDetail(d) {
     <div class="d-section">
       <h3>Policy &amp; vehicle</h3>
       <dl class="kv">
-        <dt>Policyholder</dt><dd>${p.holder_first_name} (${p.city})</dd>
-        <dt>Policy</dt><dd>${p.policy_no} · ${fmtWhen(p.start_date)} → ${fmtWhen(p.end_date)}</dd>
-        <dt>Vehicle</dt><dd>${p.make_model} · ${p.reg_no}</dd>
+        <dt>Policyholder</dt><dd>${esc(p.holder_first_name)} (${esc(p.city)})</dd>
+        <dt>Policy</dt><dd>${esc(p.policy_no)} · ${fmtWhen(p.start_date)} → ${fmtWhen(p.end_date)}</dd>
+        <dt>Vehicle</dt><dd>${esc(p.make_model)} · ${esc(p.reg_no)}</dd>
         <dt>First registered</dt><dd>${p.first_registration_date}</dd>
         <dt>IDV</dt><dd>${fmtINR(p.idv_inr)}</dd>
         <dt>Add-ons</dt><dd>${p.zero_dep_addon ? "zero-depreciation" : "standard"} · NCB ${p.ncb_percent}%</dd>
@@ -238,14 +284,14 @@ function renderDetail(d) {
     <div class="d-section">
       <h3>Incident</h3>
       <dl class="kv">
-        <dt>Date</dt><dd>${c.incident_date}</dd>
-        <dt>Description</dt><dd>${c.description || "—"}</dd>
+        <dt>Date</dt><dd>${esc(c.incident_date)}</dd>
+        <dt>Description</dt><dd>${esc(c.description || "—")}</dd>
         <dt>Declarations</dt><dd>
           ${c.declarations.driver_had_valid_licence ? "valid licence" : "<strong>NO valid licence</strong>"} ·
           ${c.declarations.alcohol_involved ? "<strong>alcohol involved</strong>" : "no alcohol"} ·
           ${c.declarations.commercial_use ? "<strong>commercial use</strong>" : "private use"} ·
-          cause: ${c.declarations.cause}</dd>
-        <dt>Garage</dt><dd>${g.name}, ${g.city} — ${g.network ? "network (cashless)" : "out of network (reimbursement)"}</dd>
+          cause: ${esc(c.declarations.cause)}</dd>
+        <dt>Garage</dt><dd>${esc(g.name)}, ${esc(g.city)} — ${g.network ? "network (cashless)" : "out of network (reimbursement)"}</dd>
       </dl>
     </div>
 
@@ -272,11 +318,11 @@ function renderDetail(d) {
         <details style="margin-top:8px"><summary class="qsub">Payout breakdown (${d.payout_breakdown.zero_dep_applied ? "zero-dep applied" : "with depreciation"})</summary>
           <table class="est">
             <tbody>${d.payout_breakdown.lines.map((l) => `
-              <tr><td>${l.item}</td><td>${l.depreciation_percent}% dep</td><td class="num">${fmtINR(l.payable_inr)}</td></tr>`).join("")}
+              <tr><td>${esc(l.item)}</td><td>${esc(l.depreciation_percent)}% dep</td><td class="num">${fmtINR(l.payable_inr)}</td></tr>`).join("")}
             <tr class="total"><td colspan="2">After deductible</td><td class="num">${fmtINR(d.payout_breakdown.estimated_payable_inr)}</td></tr>
           </tbody></table>
         </details>` : ""}
-      ${d.officer_reason ? `<p class="qsub" style="margin-top:8px">Current reason (customer-visible): ${d.officer_reason}</p>` : ""}
+      ${d.officer_reason ? `<p class="qsub" style="margin-top:8px">Current reason (customer-visible): ${esc(d.officer_reason)}</p>` : ""}
     </div>
 
     <div class="d-section">
@@ -289,8 +335,8 @@ function renderDetail(d) {
       <ul class="audit">
         ${d.events.slice().reverse().map((ev) => `
           <li><div class="a-when">${fmtWhen(ev.at)}</div>
-              <div class="a-what">${ev.detail || ev.action}</div>
-              <div class="a-actor">by ${ev.actor}</div></li>`).join("")}
+              <div class="a-what">${esc(ev.detail || ev.action)}</div>
+              <div class="a-actor">by ${esc(ev.actor)}</div></li>`).join("")}
       </ul>
     </div>`;
 
@@ -368,13 +414,17 @@ function debounce(fn, ms) {
 }
 
 (async function boot() {
+  // Returning with a stored passcode: prove it, unhide the app. No
+  // passcode -> the gate first.
+  if (!sessionStorage.opsKey) { showGate(); return; }
   try {
     window.META = await api("/api/meta");
+    $("app").hidden = false;
     $("f-status").innerHTML =
       `<option value="">All statuses</option>` +
-      window.META.statuses.map((s) => `<option value="${s}">${s.replaceAll("_", " ")}</option>`).join("");
+      window.META.statuses.map((s) => `<option value="${esc(s)}">${s.replaceAll("_", " ")}</option>`).join("");
   } catch (e) {
-    $("queue").innerHTML = `<p class="empty">${e.message}</p>`;
+    showGate();
     return;
   }
   loadQueue();

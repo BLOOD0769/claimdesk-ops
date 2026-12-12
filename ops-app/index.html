@@ -8,6 +8,26 @@
 </head>
 <body>
 
+<!-- ops sign-in: shared team passcode (backend CLAIMDESK_OPS_KEY) -->
+<section class="gate" id="gate" hidden>
+  <form class="gate-card" id="gate-form">
+    <div class="brand" style="margin-bottom:14px">
+      <span class="brand-mark">CD</span>
+      <div>
+        <div class="brand-name">ClaimDesk <span class="ops-tag">Ops</span></div>
+        <div class="brand-sub">Claims team only</div>
+      </div>
+    </div>
+    <label class="field">
+      <span>Team passcode</span>
+      <input id="gate-key" type="password" placeholder="Enter the ops passcode" autocomplete="current-password" autofocus>
+    </label>
+    <button class="btn btn-primary" type="submit" style="width:100%">Sign in</button>
+    <p class="gate-error" id="gate-error" hidden>That passcode didn't match. Try again.</p>
+  </form>
+</section>
+
+<div id="app" hidden>
 <header class="topbar">
   <div class="topbar-inner">
     <div class="brand">
@@ -62,6 +82,7 @@
 </aside>
 
 <div id="toast" class="toast" hidden></div>
+</div>
 <script src="app.js"></script>
 </body>
 </html>
