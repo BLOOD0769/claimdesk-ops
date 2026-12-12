@@ -237,6 +237,43 @@ s, r = call(f"/api/claims/{cid2}", method="PATCH", body={"status": "REJECTED"})
 s, r = call(f"/api/claims/{cid2}/garage-request", {"garage_id": "G-01"}, "POST")
 check("12 rejected (terminal) claim -> garage-request 409", s == 409, str(s))
 
+# ---- 13. THE USER'S MISMATCH: approve BEFORE the garage weighs in (the
+# engine prices an empty estimate at 0), then the workshop re-prices, the
+# officer re-approves and settles -- the customer must see the VERIFIED
+# number, not the stale 0.
+s, c3 = call("/api/claims", {
+    "policy_no": "MP-1006", "claim_type": "accident",
+    "incident_date": "2026-12-02", "garage_id": "G-01",
+    "description": "Scratched the bumper; garage will send the estimate.",
+    "declarations": {"driver_had_valid_licence": True, "alcohol_involved": False,
+                     "commercial_use": False, "cause": "collision"},
+    "documents_submitted": ["RC", "DRIVING_LICENCE", "PHOTOS", "REPAIR_ESTIMATE"],
+    "estimate": [],
+}, "POST")
+cid3 = c3["claim_id"]
+check("13a no-lines claim files at payable 0", c3["estimated_payable_inr"] == 0,
+      str(c3["estimated_payable_inr"]))
+s, r = call(f"/api/claims/{cid3}", method="PATCH", body={"status": "APPROVED"})
+check("13b officer approves -> approved captures 0 (as it was then)",
+      r["claim"]["approved_amount_inr"] == 0, str(r["claim"]["approved_amount_inr"]))
+call(f"/api/claims/{cid3}/garage-request", {"garage_id": "G-01"}, "POST")
+s, r = call(f"/api/garage/jobs/{cid3}/estimate", {
+    "lines": [{"item": "Rear bumper", "part_type": "plastic", "amount_inr": 7000}],
+}, "POST", GAR)
+check("13c garage re-prices to 7000 -> payable 2500",
+      r.get("status") == "MANUAL_REVIEW" and r.get("estimated_payable_inr") == 2500,
+      f"{r.get('status')} payable={r.get('estimated_payable_inr')}")
+s, r = call(f"/api/claims/{cid3}", method="PATCH", body={"status": "APPROVED"})
+check("13d RE-approval refreshes approved to the verified 2500 (was the bug: stayed 0)",
+      r["claim"]["approved_amount_inr"] == 2500, str(r["claim"]["approved_amount_inr"]))
+s, r = call(f"/api/claims/{cid3}", method="PATCH", body={"status": "SETTLED"})
+check("13e settle keeps the verified amount",
+      r["claim"]["approved_amount_inr"] == 2500, str(r["claim"]["approved_amount_inr"]))
+s, cust3 = call(f"/api/customer/claims/{cid3}?policy_no=MP-1006")
+check("13f customer payout matches the officer's number",
+      cust3["approved_amount_inr"] == 2500 and cust3["estimated_payable_inr"] == 2500,
+      f"approved={cust3['approved_amount_inr']} payable={cust3['estimated_payable_inr']}")
+
 print()
 fails = [r for r in results if not r[1]]
 print(f"== {len(results) - len(fails)}/{len(results)} checks passed ==")

@@ -767,11 +767,15 @@ def update_status(claim_id):
         # the decision to the policyholder. Notes remain internal.
         reason = (body.get("reason") or "").strip()
         officer_reason = reason or row["officer_reason"]
-        # A human approving a claim the engine scored ₹0 (e.g. overriding
-        # a rejection recommendation) pays what the engine's breakdown
-        # said it would — not zero. The human decision is the money.
+        # The approved amount is ALWAYS the engine's current estimate at
+        # the moment of the decision. Approving (or settling) after a
+        # garage estimate re-priced the claim pays the verified number,
+        # and re-approving refreshes a stale capture — e.g. a claim
+        # approved while the customer's estimate was empty (₹0), then
+        # re-priced by the workshop. The human decision is the money,
+        # and the money is whatever the latest verified breakdown says.
         approved_amount = row["approved_amount_inr"]
-        if new_status in rules.APPROVED_LIKE and approved_amount is None:
+        if new_status in rules.APPROVED_LIKE:
             payable = None
             if row["payout_breakdown"]:
                 payable = json.loads(row["payout_breakdown"]).get("estimated_payable_inr")

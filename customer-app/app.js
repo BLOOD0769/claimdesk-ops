@@ -312,11 +312,17 @@ $("f-photo").onchange = () => {
 /* ---------------- submit ---------------- */
 
 $("btn-submit").onclick = async () => {
+  // Lines are always submitted when typed — even if "my garage will send
+  // the estimate later" is ticked. They are the customer's own numbers:
+  // the workshop's form prefills from them, and throwing them away forced
+  // the garage to retype every part name. The checkbox only means "I have
+  // no estimate at all" (it satisfies the submit requirement when the
+  // line list is empty).
   const garageEstimate = $("f-garage-estimate").checked;
-  const lines = garageEstimate ? [] : state.estimateLines.filter(
+  const lines = state.estimateLines.filter(
     (l) => l.item.trim() && l.part_type && Number(l.amount_inr) > 0
   );
-  if (!garageEstimate && !lines.length) {
+  if (!lines.length && !garageEstimate) {
     toast("Add at least one repair line, or tick that the garage will send the estimate.");
     return;
   }
