@@ -211,3 +211,7 @@ textarea {
   .kv { grid-template-columns: 1fr; }
   .kv dt { margin-top: 6px; }
 }
+
+/* customer damage photo */
+.photo-row { display: flex; align-items: center; gap: 12px; }
+.damage-photo { width: 150px; height: 112px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }

@@ -279,6 +279,36 @@ function renderEstimateLines() {
   });
 }
 
+/* ---------------- damage photo (optional, nagged) ---------------- */
+
+const PHOTO_MAX = 5 * 1024 * 1024;
+const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+let photoFile = null;
+let photoUrl = null;
+
+$("btn-photo").onclick = () => $("f-photo").click();
+$("f-photo").onchange = () => {
+  const f = $("f-photo").files[0];
+  if (!f) return;
+  if (!PHOTO_TYPES.includes(f.type)) {
+    toast("Please pick a JPEG, PNG, WebP or GIF photo.");
+    $("f-photo").value = "";
+    return;
+  }
+  if (f.size > PHOTO_MAX) {
+    toast("That photo is over 5 MB — pick a smaller one.");
+    $("f-photo").value = "";
+    return;
+  }
+  photoFile = f;
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = URL.createObjectURL(f);
+  $("photo-preview").src = photoUrl;
+  $("photo-preview").hidden = false;
+  $("photo-status").textContent = `${f.name} attached ✓ — it goes to the reviewer and the workshop with your claim.`;
+  $("btn-photo").textContent = "📷 Change photo";
+};
+
 /* ---------------- submit ---------------- */
 
 $("btn-submit").onclick = async () => {
@@ -318,19 +348,35 @@ $("btn-submit").onclick = async () => {
 
   try {
     const resp = await api("/api/claims", { method: "POST", body });
+    // Photo (if picked) rides along after the claim exists — a failed
+    // upload never blocks the filing, we just say so.
+    let photoNote = "";
+    if (photoFile) {
+      try {
+        const pr = await fetch(`${API}/api/claims/${encodeURIComponent(resp.claim_id)}/photo`, {
+          method: "POST",
+          headers: { "Content-Type": photoFile.type, "X-Filename": photoFile.name },
+          body: photoFile,
+        });
+        if (!pr.ok) throw new Error((await pr.json()).error?.message || "upload failed");
+        photoNote = " Your damage photo is attached — the reviewer and the workshop can see it.";
+      } catch (pe) {
+        photoNote = ` (Photo couldn't be attached: ${pe.message}. You can track the claim regardless.)`;
+      }
+    }
     // Pull the customer-safe view (two-factor: we know both values) so
     // the success screen can show the payout estimate straight away.
     let detail = null;
     try {
       detail = await api(`/api/customer/claims/${encodeURIComponent(resp.claim_id)}?policy_no=${encodeURIComponent(state.policy.policy_no)}`);
     } catch {}
-    showSuccess(resp, detail);
+    showSuccess(resp, detail, photoNote);
   } catch (e) {
     toast(e.message);
   }
 };
 
-function showSuccess(resp, detail) {
+function showSuccess(resp, detail, photoNote = "") {
   document.querySelector(".card").hidden = true;
   document.querySelector(".steps").hidden = true;
   $("success-card").hidden = false;
@@ -350,7 +396,15 @@ function showSuccess(resp, detail) {
   } else {
     next = `Next: our team reviews the claim. You'll see every update on the tracker.${payout}`;
   }
-  $("success-next").innerHTML = next;
+  $("success-next").innerHTML = next + photoNote;
+  // The photo (if any) was consumed with this filing — reset the picker
+  // for the next claim.
+  photoFile = null;
+  if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = null; }
+  $("photo-preview").hidden = true;
+  $("f-photo").value = "";
+  $("photo-status").textContent = "Optional, but a clear photo of the damage helps the reviewer and the workshop price it right.";
+  $("btn-photo").textContent = "📷 Add photo";
   $("btn-track-now").onclick = () => {
     switchTab("track");
     $("track-id").value = resp.claim_id;
@@ -467,6 +521,15 @@ async function renderTrack(id, policyNo) {
         ${payoutHtml}
         ${officerHtml}
         ${decisionHtml}
+        ${d.photo_attached ? `
+        <div class="needed ok" style="margin-top:14px">
+          <h4>Damage photo attached ✓</h4>
+          <div>The reviewer and your workshop can see the photo you added.</div>
+        </div>` : `
+        <div class="needed" style="margin-top:14px">
+          <h4>One thing that would help</h4>
+          <div>Add a clear photo of the damage — it speeds up review and helps the workshop price the repair. Reply to any message from us with the photo and it lands on this claim.</div>
+        </div>`}
 
         ${missing.length ? `
           <div class="needed" style="margin-top:16px">

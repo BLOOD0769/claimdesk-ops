@@ -110,6 +110,9 @@ Resolves an NCB advisory (R6): the payout is smaller than the no-claim bonus the
 #### `POST /api/claims/<id>/garage-request` (ops)
 Sends any **active** claim (not closed, not already waiting on an estimate) to a workshop for an itemised, at-market estimate — including claims the engine auto-decided (fast-track, NCB advisory, docs pending), since those are priced off the customer's own estimate. The claim moves to `GARAGE_ESTIMATE_PENDING` and appears in that garage's portal. Closed claims (`REJECTED`, `SETTLED`, `AUTO_CLOSED`, `WITHDRAWN`) are refused.
 
+#### `POST /api/claims/<id>/photo` · `GET /api/claims/<id>/photo`
+Customer attaches a **damage photo** (optional but nudged — the tracker reminds until one exists). Upload body is the raw image bytes; the server validates by **magic bytes** (JPEG/PNG/WebP/GIF only — a renamed script is refused with 400) and caps size at 5 MB (413). Stored in SQLite with the claim; re-uploading replaces it. The GET serves the bytes back: ops (open) and the scoped workshop (`X-Garage-Id` must match the claim's garage, others get 404) render it next to the damage description for better evaluation. `PHOTO_ADDED` lands in the audit trail.
+
 #### `GET /api/garage/jobs` · `POST /api/garage/jobs/<id>/estimate` (garage)
 The workshop's worklist and estimate submission. Header `X-Garage-Id` scopes the view — a workshop only ever sees its own jobs, and sees car + damage + the customer's estimate to price against, never payout/IDV/premium data. The estimate is itemised (`{"lines": [{"item", "part_type", "amount_inr"}], "note"}`); the engine re-runs Part A (depreciation, zero-dep, deductible) on these verified numbers, the claim returns to MANUAL_REVIEW, and a `REVIEW_FLAG` fires if the verified total differs from the customer's estimate by more than 20%.
 

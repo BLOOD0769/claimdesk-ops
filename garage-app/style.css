@@ -153,3 +153,7 @@ textarea#e-note:focus { outline: 2px solid var(--primary); outline-offset: -1px;
   .kv { grid-template-columns: 110px 1fr; }
   .gr-picker { max-width: 150px; }
 }
+
+/* customer damage photo */
+.photo-row { display: flex; align-items: center; gap: 12px; }
+.damage-photo { width: 150px; height: 112px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }

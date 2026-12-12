@@ -311,6 +311,15 @@ function renderDetail(d) {
           cause: ${esc(c.declarations.cause)}</dd>
         <dt>Garage</dt><dd>${esc(g.name)}, ${esc(g.city)} — ${g.network ? "network (cashless)" : "out of network (reimbursement)"}</dd>
       </dl>
+      ${d.photo ? `
+      <div class="photo-row" style="margin-top:10px">
+        <a href="${API}/api/claims/${encodeURIComponent(c.claim_id)}/photo" target="_blank" title="Open full size">
+          <img class="damage-photo" src="${API}/api/claims/${encodeURIComponent(c.claim_id)}/photo"
+               alt="Damage photo from the customer">
+        </a>
+        <span class="qsub">Damage photo from the customer (${d.photo.size_bytes < 1024 ? "<1 KB" : Math.round(d.photo.size_bytes / 1024) + " KB"}
+          · ${esc(d.photo.content_type.replace("image/", ""))} · sent ${fmtWhen(d.photo.uploaded_at)}) — click to enlarge.</span>
+      </div>` : `<p class="qsub" style="margin-top:8px">No damage photo attached.</p>`}
     </div>
 
     <div class="d-section">

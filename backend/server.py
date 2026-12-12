@@ -547,7 +547,99 @@ def claim_detail(claim_id):
             "officer_reason": row["officer_reason"],
             "events": events,
             "notes": note_rows,
+            "photo": _photo_meta(conn, claim_id),
         })
+
+
+# ---------------------------------------------------------------- damage photo
+
+MAX_PHOTO_BYTES = 5 * 1024 * 1024  # 5 MB
+
+# Real image formats are decided by magic bytes, never by the filename —
+# a renamed .exe is not a photograph.
+IMAGE_SIGNATURES = (
+    (b"\xff\xd8\xff", "image/jpeg"),
+    (b"\x89PNG\r\n\x1a\n", "image/png"),
+    (b"GIF8", "image/gif"),
+)
+
+
+def sniff_image(data):
+    """Return the true content type from magic bytes, or None if this
+    isn't a format we accept (WebP's RIFF container needs the offset
+    check; JPEG/PNG/GIF are simple prefixes)."""
+    for sig, ctype in IMAGE_SIGNATURES:
+        if data.startswith(sig):
+            return ctype
+    if len(data) > 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _photo_meta(conn, claim_id):
+    row = conn.execute(
+        "SELECT filename, content_type, size_bytes, uploaded_at"
+        " FROM claim_photos WHERE claim_id = ?", (claim_id,)).fetchone()
+    return dict(row) if row else None
+
+
+@app.post("/api/claims/<claim_id>/photo")
+def upload_photo(claim_id):
+    """Customer attaches a photo of the damage (optional, nagged).
+    Accepted: real JPEG/PNG/WebP/GIF by magic bytes, <= 5 MB. Stored in
+    SQLite so a reset wipes it with everything else."""
+    raw = request.get_data() or b""
+    if not raw:
+        return err("No photo data received.", 400, "bad_request")
+    if len(raw) > MAX_PHOTO_BYTES:
+        return err("Photo is over the 5 MB limit — pick a smaller one.",
+                   413, "too_large")
+    ctype = sniff_image(raw)
+    if ctype is None:
+        return err("That file isn't a photo we can read (JPEG, PNG, WebP or GIF).",
+                   400, "unsupported_media_type")
+    filename = (request.headers.get("X-Filename")
+                or request.args.get("filename") or "damage-photo").strip()[:120]
+    with db.connect() as conn:
+        row = conn.execute("SELECT claim_id FROM claims WHERE claim_id = ?",
+                           (claim_id,)).fetchone()
+        if row is None:
+            return err(f"No claim with id {claim_id}.", 404, "not_found")
+        conn.execute(
+            """INSERT INTO claim_photos (claim_id, filename, content_type,
+                                         size_bytes, data, uploaded_at)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT(claim_id) DO UPDATE SET
+                 filename=excluded.filename, content_type=excluded.content_type,
+                 size_bytes=excluded.size_bytes, data=excluded.data,
+                 uploaded_at=excluded.uploaded_at""",
+            (claim_id, filename, ctype, len(raw), raw, now_str()))
+        add_event(conn, claim_id, "customer", "PHOTO_ADDED",
+                  "Damage photo attached to the claim.")
+    return jsonify({"ok": True, "photo": {
+        "filename": filename, "content_type": ctype, "size_bytes": len(raw)}})
+
+
+@app.get("/api/claims/<claim_id>/photo")
+def serve_photo(claim_id):
+    """Ops (open, like the rest of the ops surface) and the named garage
+    (X-Garage-Id must scope the job) read the damage photo here."""
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT content_type, data FROM claim_photos WHERE claim_id = ?",
+            (claim_id,)).fetchone()
+        if row is None:
+            return err("No photo on this claim.", 404, "not_found")
+        garage_id = (request.headers.get("X-Garage-Id") or "").strip()
+        if garage_id:
+            owner = conn.execute("SELECT garage_id FROM claims WHERE claim_id = ?",
+                                 (claim_id,)).fetchone()
+            if owner is None or owner["garage_id"] != garage_id:
+                return err("No such garage — pick a workshop first.",
+                           404, "not_found")
+    resp = app.response_class(row["data"], mimetype=row["content_type"])
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.get("/api/claims/<claim_id>/timeline")
@@ -641,6 +733,7 @@ def customer_claim(claim_id):
                                  if row["payout_breakdown"] else None),
             "approved_amount_inr": row["approved_amount_inr"],
             "officer_reason": row["officer_reason"],
+            "photo_attached": _photo_meta(conn, claim_id) is not None,
             "timeline": customer_timeline(conn, claim_id),
         })
 
@@ -973,6 +1066,7 @@ def garage_jobs():
             if req.get("garage_id") != garage["garage_id"]:
                 continue  # another workshop's car
             d = _garage_job_dict(row)
+            d["photo"] = _photo_meta(conn, row["claim_id"])
             d["garage_name"] = garage["name"]
             jobs.append(d)
     return jsonify({"garage": {"garage_id": garage["garage_id"], "name": garage["name"],

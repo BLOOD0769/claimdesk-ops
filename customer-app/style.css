@@ -299,3 +299,7 @@ textarea { resize: vertical; }
   .hero h1 { font-size: 21px; }
   .track-form { flex-direction: column; }
 }
+
+/* damage photo (optional, nagged) */
+.photo-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.photo-preview, .damage-photo { width: 132px; height: 100px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }

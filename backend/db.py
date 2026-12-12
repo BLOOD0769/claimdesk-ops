@@ -33,6 +33,15 @@ CREATE TABLE IF NOT EXISTS policies (
     base_od_premium_inr      INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS claim_photos (
+    claim_id      TEXT PRIMARY KEY REFERENCES claims(claim_id),
+    filename      TEXT NOT NULL,
+    content_type  TEXT NOT NULL,
+    size_bytes    INTEGER NOT NULL,
+    data          BLOB NOT NULL,
+    uploaded_at   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS garages (
     garage_id  TEXT PRIMARY KEY,
     name       TEXT NOT NULL,
@@ -233,8 +242,8 @@ def init_db(force=False):
     which is exactly what POST /api/admin/reset must do."""
     with connect() as conn:
         if force:
-            for table in ("notifications", "notes", "claim_events", "claims",
-                          "garages", "policies"):
+            for table in ("claim_photos", "notifications", "notes", "claim_events",
+                          "claims", "garages", "policies"):
                 conn.execute(f"DROP TABLE IF EXISTS {table}")
         conn.executescript(SCHEMA)
         _migrate(conn)

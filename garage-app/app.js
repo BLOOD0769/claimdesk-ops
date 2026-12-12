@@ -174,6 +174,7 @@ function renderDrawer() {
         <dt>Damage</dt><dd>${esc(j.description || "—")}</dd>
         ${j.note ? `<dt>Claims team</dt><dd>${esc(j.note)}</dd>` : ""}
       </dl>
+      <div id="photo-slot"></div>
     </div>
 
     <div class="d-section">
@@ -207,11 +208,32 @@ function renderDrawer() {
     </div>`;
 
   renderEstimateLines();
+  loadJobPhoto(j);
   $("btn-add-line").onclick = () => {
     estimateLines.push({ item: "", part_type: "plastic", amount_inr: "" });
     renderEstimateLines();
   };
   $("btn-submit-estimate").onclick = submitEstimate;
+}
+
+/* Damage photo: <img> can't send the X-Garage-Id scoping header, so
+   fetch the bytes and hand the <img> an object URL. */
+async function loadJobPhoto(job) {
+  const slot = document.getElementById("photo-slot");
+  if (!slot || !job.photo) return;
+  try {
+    const r = await fetch(`${API}/api/claims/${encodeURIComponent(job.claim_id)}/photo`,
+                          { headers: sessionHeaders() });
+    if (!r.ok) return;
+    const url = URL.createObjectURL(await r.blob());
+    slot.innerHTML = `
+      <div class="photo-row" style="margin-top:10px">
+        <a href="${url}" target="_blank" title="Open full size">
+          <img class="damage-photo" src="${url}" alt="Damage photo from the customer">
+        </a>
+        <span class="hint">Damage photo from the customer — price what you actually see.</span>
+      </div>`;
+  } catch { /* photo is a nice-to-have; never block the estimate on it */ }
 }
 
 function renderEstimateLines() {
