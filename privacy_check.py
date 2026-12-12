@@ -54,10 +54,10 @@ call(f"/api/claims/{cid}", {"status": "MANUAL_REVIEW",
 call(f"/api/claims/{cid}/notes", {"text": "SECRET-NOTE invoice follows tomorrow."}, "POST")
 
 print()
-print("== 1. customer endpoint privacy ==")
-s, cust = call(f"/api/customer/claims/{cid}")
+print("== 1. customer endpoint privacy (two-factor: claim ID + policy no) ==")
+s, cust = call(f"/api/customer/claims/{cid}?policy_no=MP-1006")
 body = json.dumps(cust)
-check("customer endpoint exists", s == 200, s)
+check("customer endpoint exists (with policy_no)", s == 200, s)
 check("no internal note text", "SECRET-NOTE" not in body)
 # Product decision (12:45): the officer's reason is now CUSTOMER-FACING.
 # It must appear in officer_reason, and the ops note must still never leak.
@@ -108,6 +108,37 @@ s, fresh = call(f"/api/claims/{r4['claim_id']}")
 stamped_now = fresh["claim"]["reported_at"].startswith("2026-12-12T")
 check("missing reported_at -> server stamps it", s4 == 201 and stamped_now,
       fresh["claim"]["reported_at"])
+
+print()
+print("== 4. two-factor tracking + reg_no at filing ==")
+s, _ = call("/api/admin/reset", {}, "POST")
+s, r = call("/api/claims", new_claim, "POST")
+cid2 = r["claim_id"]
+s_none, _ = call(f"/api/customer/claims/{cid2}")
+check("tracking without policy_no -> 400", s_none == 400, s_none)
+s_a, e_a = call(f"/api/customer/claims/{cid2}?policy_no=MP-1001")
+s_b, e_b = call("/api/customer/claims/CL-9999?policy_no=MP-1001")
+check("tracking with WRONG policy_no -> 404", s_a == 404, s_a)
+check("unknown claim gives the SAME 404 (uniform wording)",
+      s_b == 404 and e_a["error"]["message"] == e_b["error"]["message"], (e_a, e_b))
+s_ok, _ = call(f"/api/customer/claims/{cid2}?policy_no=MP-1006")
+check("right claim ID + policy pair -> 200", s_ok == 200, s_ok)
+s_w, _ = call(f"/api/claims/{cid2}/documents", {"documents": ["FIR"]}, "POST")
+check("doc upload without policy_no -> 400", s_w == 400, s_w)
+s_w2, _ = call(f"/api/claims/{cid2}/documents",
+               {"documents": ["FIR"], "policy_no": "MP-1001"}, "POST")
+check("doc upload with wrong policy_no -> 404", s_w2 == 404, s_w2)
+s_w3, _ = call(f"/api/claims/{cid2}/documents",
+               {"documents": ["FIR"], "policy_no": "MP-1006"}, "POST")
+check("doc upload with right pair -> ok", s_w3 == 200, s_w3)
+# Filing: reg_no is optional (contract fixtures don't carry one) but
+# verified when present -- same answer as an unknown policy on mismatch.
+s_f1, _ = call("/api/claims", dict(new_claim, reg_no="KA-03-LM-4321"), "POST")
+check("filing with MATCHING reg_no -> 201", s_f1 == 201, s_f1)
+s_f2, _ = call("/api/claims", dict(new_claim, reg_no="KA-99-ZZ-0000"), "POST")
+check("filing with WRONG reg_no -> 404 (same as unknown policy)", s_f2 == 404, s_f2)
+s_f3, _ = call("/api/claims", new_claim, "POST")
+check("filing with bare policy_no (fixture shape) still works", s_f3 == 201, s_f3)
 
 print()
 print(f"RESULT: {PASS} passed, {FAIL} failed")

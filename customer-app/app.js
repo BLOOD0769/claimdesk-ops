@@ -263,6 +263,9 @@ $("btn-submit").onclick = async () => {
 
   const body = {
     policy_no: state.policy.policy_no,
+    // Verified at the wizard's first step, re-verified server-side: a
+    // matching registration proves the filer saw the policy documents.
+    reg_no: state.policy.reg_no,
     claim_type: state.claimType,
     incident_date: $("f-incident-date").value,
     // reported_at is stamped by the backend (server clock) -- a report
@@ -310,6 +313,9 @@ function showSuccess(resp, detail) {
   $("btn-track-now").onclick = () => {
     switchTab("track");
     $("track-id").value = resp.claim_id;
+    // Pre-fill the policy half of the two-factor check: the customer just
+    // told us who they are, don't make them type it again.
+    $("track-policy").value = state.policy.policy_no;
     $("track-form").requestSubmit();
   };
 }
@@ -319,17 +325,18 @@ function showSuccess(resp, detail) {
 $("track-form").onsubmit = async (e) => {
   e.preventDefault();
   const id = $("track-id").value.trim().toUpperCase();
-  if (!id) { toast("Enter your claim ID, e.g. CL-0117."); return; }
-  await renderTrack(id);
+  const policyNo = $("track-policy").value.trim().toUpperCase();
+  if (!id || !policyNo) { toast("Enter both your claim ID and your policy number."); return; }
+  await renderTrack(id, policyNo);
 };
 
-async function renderTrack(id, msg) {
+async function renderTrack(id, policyNo) {
   const el = $("track-result");
   try {
     // The customer app reads ONLY from /api/customer/claims/<id> — the
-    // server's customer-safe view. Notes and internal policy fields
-    // never reach this code.
-    const d = await api(`/api/customer/claims/${encodeURIComponent(id)}`);
+    // server's customer-safe view, verified with claim ID + policy
+    // number. Notes and internal policy fields never reach this code.
+    const d = await api(`/api/customer/claims/${encodeURIComponent(id)}?policy_no=${encodeURIComponent(policyNo)}`);
     const missing = d.missing_documents;
     const pb = d.payout_breakdown;
 
@@ -427,16 +434,18 @@ async function renderTrack(id, msg) {
     el.querySelectorAll("button[data-doc]").forEach((btn) => {
       btn.onclick = async () => {
         try {
-          await api(`/api/claims/${id}/documents`, { method: "POST", body: { documents: [btn.dataset.doc] } });
+          await api(`/api/claims/${id}/documents`, {
+            method: "POST",
+            body: { documents: [btn.dataset.doc], policy_no: policyNo },
+          });
           toast("Marked as received — thank you!", false);
-          await renderTrack(id);
+          await renderTrack(id, policyNo);
         } catch (e2) { toast(e2.message); }
       };
     });
-    if (msg) toast(msg, false);
   } catch (e) {
-    el.innerHTML = `<div class="card"><p class="empty">We couldn't find claim ${id}.<br>
-      Double-check the ID from your confirmation email — it looks like <strong>CL-0117</strong>.</p></div>`;
+    el.innerHTML = `<div class="card"><p class="empty">We couldn't find a claim for those details.<br>
+      Check both the claim ID (it looks like <strong>CL-0117</strong>) and the policy number you filed under — we need both to protect your claim.</p></div>`;
   }
 }
 

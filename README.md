@@ -112,11 +112,17 @@ Runs the SLA job as of a given `now` (Level 1: shape only; the S1–S3 rules lan
 | `GET /api/claims?status=&type=&q=&sort=` | Queue. Filters: status, type, free-text `q` (claim id / policy / holder / reg no). Sorts: `newest` (default), `oldest`, `waiting` (longest-waiting first), `updated`. |
 | `GET /api/claims/<claim_id>` | Full detail: claim + policy + vehicle + garage + required/missing docs + estimate total + events + notes. |
 | `GET /api/claims/<claim_id>/timeline` | Customer-facing status + event list. |
-| `PATCH /api/claims/<claim_id>` | Ops status change. Body: `{"status": "APPROVED", "reason": "optional", "actor": "ops"}`. Records an audit event and `status_updated_at`. |
+| `PATCH /api/claims/<claim_id>` | Ops status change. Body: `{"status": "APPROVED", "reason": "optional customer-visible reason", "actor": "ops"}`. Records an audit event and `status_updated_at`. |
 | `POST /api/claims/<claim_id>/notes` | Ops internal note. Body: `{"text": "...", "author": "Ops team"}`. Audit-logged. |
-| `POST /api/claims/<claim_id>/documents` | Customer adds documents. Body: `{"documents": ["FIR"]}`. Returns the new missing list. |
+| `POST /api/claims/<claim_id>/documents` | Customer adds documents. Body: `{"documents": ["FIR"], "policy_no": "MP-1006"}`. Returns the new missing list. |
 
-All timestamps are IST with no timezone suffix.
+All timestamps are IST with no timezone suffix. Two clocks, on purpose: validation (future incident/report dates) anchors to the dataset's day (`data/*.json` → `"today"`), while audit stamps use the real IST wall clock — and the SLA job computes only against the `now` it is given, so it's deterministic.
+
+## Security posture (guest-facing endpoints)
+
+- **Two-factor tracking.** Claim IDs run in sequence, so the customer view requires the claim ID *and* the policy number it was filed under: `GET /api/customer/claims/CL-0117?policy_no=MP-1006`. Wrong policy and unknown claim return the **same 404 wording** — an outsider can't tell which part failed. The document-upload endpoint enforces the same pair.
+- **Filing verifies what it can.** `POST /api/claims` accepts an optional `reg_no` (the contract fixtures don't carry one) — when present it must match the policy, and a mismatch answers exactly like an unknown policy. `reported_at` is honoured (fixtures are backdated on purpose) but format-validated and never allowed in the future; our own app never sends it, so reports can't be backdated from outside.
+- **The customer view is an allowlist.** `GET /api/customer/claims/<id>` returns 8 field groups (status + basics, policy identity, garage, documents, timeline, payout estimate + breakdown, officer reason) and structurally cannot return notes, ops reasoning beyond the customer-facing reason, or premium/NCB/IDV bookkeeping.
 
 ## Level 3 option chosen
 

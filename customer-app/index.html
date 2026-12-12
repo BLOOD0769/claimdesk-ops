@@ -152,12 +152,13 @@
   <section id="view-track" hidden>
     <div class="hero">
       <h1>Where does my claim stand?</h1>
-      <p>Enter the claim ID from your confirmation (it looks like CL-0117).</p>
+      <p>Enter the claim ID from your confirmation <em>and</em> the policy number it was filed under — we check both, so only you see your claim.</p>
     </div>
 
     <div class="card">
       <form class="track-form" id="track-form">
-        <input id="track-id" type="text" placeholder="CL-0117" autocomplete="off">
+        <input id="track-id" type="text" placeholder="Claim ID, e.g. CL-0117" autocomplete="off">
+        <input id="track-policy" type="text" placeholder="Policy no, e.g. MP-1006" autocomplete="off">
         <button class="btn btn-primary" type="submit">Track</button>
       </form>
     </div>

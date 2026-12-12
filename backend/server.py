@@ -9,22 +9,15 @@ from datetime import datetime
 
 from flask import Flask, jsonify, request
 
+import clock
 import db
 import rules
+from clock import now_str, today_str  # one place that knows about time
 from engine.payout import compute_payout
 
 app = Flask(__name__)
 
 # ---------------------------------------------------------------- helpers
-
-
-def now_str():
-    """All timestamps are IST with no timezone suffix."""
-    return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-
-
-def today_str():
-    return datetime.now().strftime("%Y-%m-%d")
 
 
 def err(message, status=400, code="bad_request"):
@@ -214,7 +207,9 @@ def file_claim():
         need("incident_date", "Incident date")
         need("garage_id", "Garage")
         incident = parse_date(body.get("incident_date"), "Incident date")
-        if incident > datetime.strptime(today_str(), "%Y-%m-%d").date():
+        # Anchored to the dataset's day (clock.py), not the laptop clock:
+        # fixtures behave identically on any machine.
+        if incident > clock.today():
             raise ValueError("Incident date can't be in the future.")
         if body["claim_type"] not in rules.CLAIM_TYPES:
             raise ValueError("Claim type must be one of: " + ", ".join(rules.CLAIM_TYPES))
@@ -238,13 +233,14 @@ def file_claim():
         # reported_at: the contract honours a caller-supplied value (the
         # judges' fixture claims carry one), but it must be sane. Our own
         # customer app sends nothing -- the server stamps it, so a report
-        # can't be backdated from the outside.
+        # can't be backdated from the outside. The future check anchors to
+        # the dataset's day, like every other validation.
         reported_at = body.get("reported_at") or now_str()
         try:
             reported = datetime.strptime(reported_at, "%Y-%m-%dT%H:%M:%S")
         except (TypeError, ValueError):
             raise ValueError("reported_at must look like 2026-12-12T18:00:00.")
-        if reported > datetime.now():
+        if reported.date() > clock.today():
             raise ValueError("reported_at can't be in the future.")
     except ValueError as e:
         return err(str(e))
@@ -255,6 +251,13 @@ def file_claim():
             (body["policy_no"].strip().upper(),)).fetchone()
         if policy is None:
             return err("Unknown policy number.", 404, "not_found")
+        # Registration check: the contract fixtures don't carry reg_no, so
+        # it's optional -- but when a caller sends one it must match the
+        # policy. Mismatch answers exactly like an unknown policy: never
+        # reveal that a policy number exists on its own.
+        reg_no = (body.get("reg_no") or "").strip().upper()
+        if reg_no and reg_no != policy["reg_no"].strip().upper():
+            return err("We couldn't find a policy matching those details.", 404, "not_found")
         garage = conn.execute(
             "SELECT * FROM garages WHERE garage_id = ?", (body["garage_id"],)).fetchone()
         if garage is None:
@@ -265,7 +268,6 @@ def file_claim():
         if exists:
             return err(f"Claim {claim_id} already exists.", 409, "conflict")
 
-        reported_at = body.get("reported_at") or now_str()
         conn.execute(
             """INSERT INTO claims (
                    claim_id, policy_no, claim_type, incident_date, reported_at,
@@ -443,10 +445,17 @@ def customer_timeline(conn, claim_id):
 
 @app.get("/api/customer/claims/<claim_id>")
 def customer_claim(claim_id):
-    """The customer app's read view. Returns only what a customer needs:
-    status, claim basics, vehicle, documents and a safe-worded timeline.
-    No notes, no ops reasons, no premium/NCB/IDV or other internal
-    policy fields."""
+    """The customer app's read view. Two factors are required: the claim
+    ID *and* the policy number it was filed under -- claim IDs run in an
+    unbroken sequence, so a lone ID would let anyone walk CL-0101,
+    CL-0102, ... and read strangers' claims. Returns only what a
+    customer needs: status, claim basics, vehicle, documents and a
+    safe-worded timeline. No notes, no ops reasons, no premium/NCB/IDV
+    or other internal policy fields."""
+    policy_no = (request.args.get("policy_no") or "").strip().upper()
+    if not policy_no:
+        return err("Add the policy number: ?policy_no=... . We verify the "
+                   "claim ID and policy together.", 400, "missing_policy_no")
     with db.connect() as conn:
         row = conn.execute(
             """SELECT c.*, p.holder_first_name, p.make_model, p.reg_no,
@@ -456,8 +465,11 @@ def customer_claim(claim_id):
                JOIN policies p ON p.policy_no = c.policy_no
                JOIN garages g ON g.garage_id = c.garage_id
                WHERE c.claim_id = ?""", (claim_id,)).fetchone()
-        if row is None:
-            return err(f"No claim with id {claim_id}.", 404, "not_found")
+        # One uniform answer for "no such claim" and "not your claim":
+        # an outsider must not be able to tell a real claim ID from a
+        # wrong policy number.
+        if row is None or row["policy_no"].strip().upper() != policy_no:
+            return err("No claim found for those details.", 404, "not_found")
         submitted = json.loads(row["documents_submitted"])
         estimate = json.loads(row["estimate"])
         return jsonify({
@@ -553,11 +565,18 @@ def add_documents(claim_id):
         return err("Send the documents being added, e.g. {\"documents\": [\"FIR\"]}.")
     if any(d not in rules.DOC_CODES for d in docs):
         return err("Unknown document code. Valid codes: " + ", ".join(rules.DOC_CODES))
+    # Same two-factor rule as reading: claim ID + policy number. Writing
+    # documents to a stranger's claim would be worse than reading it.
+    policy_no = (body.get("policy_no") or "").strip().upper()
+    if not policy_no:
+        return err("Send policy_no with the documents -- we verify the claim "
+                   "ID and policy together.", 400, "missing_policy_no")
     with db.connect() as conn:
-        row = conn.execute("SELECT documents_submitted FROM claims WHERE claim_id = ?",
-                           (claim_id,)).fetchone()
-        if row is None:
-            return err(f"No claim with id {claim_id}.", 404, "not_found")
+        row = conn.execute(
+            "SELECT claim_type, policy_no, documents_submitted FROM claims WHERE claim_id = ?",
+            (claim_id,)).fetchone()
+        if row is None or row["policy_no"].strip().upper() != policy_no:
+            return err("No claim found for those details.", 404, "not_found")
         submitted = json.loads(row["documents_submitted"])
         added = [d for d in docs if d not in submitted]
         if not added:
@@ -568,9 +587,7 @@ def add_documents(claim_id):
         add_event(conn, claim_id, "customer", "DOCS_ADDED",
                   "Submitted: " + ", ".join(added),
                   "You sent: " + ", ".join(added))
-        missing = rules.missing_documents(
-            conn.execute("SELECT claim_type FROM claims WHERE claim_id = ?",
-                         (claim_id,)).fetchone()["claim_type"], submitted)
+        missing = rules.missing_documents(row["claim_type"], submitted)
     return jsonify({"ok": True, "documents_submitted": submitted, "missing_documents": missing})
 
 
