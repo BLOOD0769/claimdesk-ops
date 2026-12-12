@@ -398,7 +398,7 @@ async function renderTrack(id, policyNo) {
             ? "No depreciation applies — your policy's zero-depreciation add-on covers it."
             : "Each line is reduced by depreciation based on its material and your car's age.";
       const source = pb?.source === "garage_estimate"
-        ? "Priced from the workshop's verified estimate of the damage. "
+        ? `The workshop priced the repair at ${fmtINR(pb.gross_estimate_inr)} — the deduction and deductible below come off that price. `
         : "";
       const sub = settled ? "" : " This is an estimate to help you plan — the final amount is confirmed after review.";
       const lineRows = (pb?.lines || []).map((l) => `

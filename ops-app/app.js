@@ -258,7 +258,7 @@ function renderDetail(d) {
           <tr><td>${esc(l.item)}</td><td>${esc(l.part_type)}</td><td class="num">${fmtINR(l.amount_inr)}</td></tr>`).join("");
         return `
           <dl class="kv">
-            <dt>Sent to</dt><dd>${esc(gr.garage_name)} · ${esc(gr.requested_at)}</dd>
+            <dt>Sent to</dt><dd>${esc(gr.garage_name)} · ${fmtWhen(gr.requested_at)}</dd>
             ${gr.note ? `<dt>Note</dt><dd>${esc(gr.note)}</dd>` : ""}
             ${gr.estimate ? `
               <dt>Verified lines</dt><dd>
@@ -267,7 +267,7 @@ function renderDetail(d) {
                       <td class="num">${fmtINR(gr.total_inr)}</td></tr>
                 </tbody></table>
               </dd>
-              <dt>Received</dt><dd>${esc(gr.submitted_at)}</dd>` : `
+              <dt>Received</dt><dd>${fmtWhen(gr.submitted_at)}</dd>` : `
               <dt>Status</dt><dd>Waiting for the workshop's estimate</dd>`}
           </dl>`;
       })()}
@@ -322,26 +322,60 @@ function renderDetail(d) {
     </div>
 
     <div class="d-section">
-      <h3>Estimate ${c.estimate.length ? (d.payout_breakdown?.source === "garage_estimate" ? "— priced from the workshop's verified quote" : "") : "— pending from garage"}</h3>
-      ${c.estimate.length ? `
-        <table class="est">
-          <thead><tr><th>Item</th><th>Part type</th><th class="num">Amount</th></tr></thead>
-          <tbody>${estRows}
-            <tr class="total"><td colspan="2">Gross total${d.payout_breakdown?.source === "garage_estimate" ? " (workshop)" : ""}</td><td class="num">${fmtINR(d.payout_breakdown?.source === "garage_estimate" ? d.payout_breakdown.gross_estimate_inr : d.estimate_total_inr)}</td></tr>
-            ${d.estimated_payable_inr != null ? `
-            <tr class="total"><td colspan="2">${d.payout_breakdown?.source === "garage_estimate"
-              ? "Estimated payout (from the workshop's verified numbers)"
-              : "Estimated payout (Part A engine, on the customer's numbers)"}</td><td class="num">${fmtINR(d.estimated_payable_inr)}</td></tr>` : ""}
-          </tbody>
-        </table>` : `<p class="qsub">No estimate lines yet.</p>`}
-      ${d.payout_breakdown ? `
-        <details style="margin-top:8px"><summary class="qsub">Payout breakdown (${d.payout_breakdown.zero_dep_applied ? "zero-dep applied" : "with depreciation"})</summary>
+      <h3>Estimate & payout ${d.payout_breakdown?.source === "garage_estimate" ? "— priced from the workshop's verified quote" : (c.estimate.length ? "" : "— pending from garage")}</h3>
+      ${(() => {
+        const pb = d.payout_breakdown;
+        const garageSrc = pb?.source === "garage_estimate";
+        if (!c.estimate.length && !garageSrc) return `<p class="qsub">No estimate lines yet.</p>`;
+        // The money follows the workshop's numbers once they've priced the
+        // job — show THAT chain as the primary table (gross -> depreciation
+        // -> deductible -> payout), with the customer's original estimate
+        // collapsed underneath for reference. No more mixing: the payout
+        // never sits under the customer's lines as if it were derived
+        // from them.
+        const lineRows = (garageSrc ? (c.garage_request?.estimate || []) : (c.estimate || []))
+          .map((l) => `<tr><td>${esc(l.item)}</td><td>${esc(l.part_type)}</td><td class="num">${fmtINR(l.amount_inr)}</td></tr>`)
+          .join("");
+        const gross = garageSrc ? (pb.gross_estimate_inr ?? c.garage_request?.total_inr ?? 0) : d.estimate_total_inr;
+        const dep = pb?.total_depreciation_inr ?? 0;
+        const afterDep = Math.max(0, gross - dep);
+        const capped = pb?.capped_at_idv;
+        const chain = pb ? `
           <table class="est">
-            <tbody>${d.payout_breakdown.lines.map((l) => `
-              <tr><td>${esc(l.item)}</td><td>${esc(l.depreciation_percent)}% dep</td><td class="num">${fmtINR(l.payable_inr)}</td></tr>`).join("")}
-            <tr class="total"><td colspan="2">After deductible</td><td class="num">${fmtINR(d.payout_breakdown.estimated_payable_inr)}</td></tr>
-          </tbody></table>
-        </details>` : ""}
+            <thead><tr><th>${garageSrc ? "Workshop-verified repair" : "Repair (per the customer's estimate)"}</th><th>Part type</th><th class="num">Cost</th></tr></thead>
+            <tbody>${lineRows}
+              <tr class="total"><td colspan="2">${garageSrc ? "Workshop total" : "Gross total"}</td><td class="num">${fmtINR(gross)}</td></tr>
+            </tbody>
+          </table>
+          <table class="est" style="margin-top:8px">
+            <tbody>
+              <tr><td colspan="2">Repair cost the payout starts from</td><td class="num">${fmtINR(gross)}</td></tr>
+              <tr><td colspan="2">− Depreciation ${pb.zero_dep_applied ? "(waived — zero-dep add-on)" : `(by part type & car age${garageSrc ? ", on the workshop's prices" : ""})`}</td>
+                  <td class="num">${dep ? "− " + fmtINR(dep) : fmtINR(0)}</td></tr>
+              <tr><td colspan="2">= After depreciation</td><td class="num">${fmtINR(afterDep)}</td></tr>
+              <tr><td colspan="2">− Deductible (standard, per claim)</td><td class="num">− ${fmtINR(pb.deductible_inr)}</td></tr>
+              ${capped ? `<tr><td colspan="2">Capped at the car's IDV</td><td class="num">${fmtINR(pb.idv_inr)}</td></tr>` : ""}
+              <tr class="total"><td colspan="2">= Estimated payout</td><td class="num">${fmtINR(pb.estimated_payable_inr)}</td></tr>
+            </tbody>
+          </table>` : "";
+        // The other side's original numbers, for comparison.
+        const other = garageSrc && c.estimate.length ? `
+          <details style="margin-top:8px">
+            <summary class="qsub">What the customer originally estimated (${fmtINR(d.estimate_total_inr)}) — for reference only, the payout above follows the workshop</summary>
+            <table class="est">
+              <thead><tr><th>Item</th><th>Part type</th><th class="num">Amount</th></tr></thead>
+              <tbody>${estRows}</tbody>
+            </table>
+          </details>` : (!garageSrc && pb && c.estimate.length ? `
+          <details style="margin-top:8px">
+            <summary class="qsub">Line-by-line depreciation (${pb.zero_dep_applied ? "zero-dep applied" : "by part type & age"})</summary>
+            <table class="est">
+              <tbody>${pb.lines.map((l) => `
+                <tr><td>${esc(l.item)}</td><td>${esc(l.depreciation_percent)}% dep</td><td class="num">${fmtINR(l.payable_inr)}</td></tr>`).join("")}
+            </tbody></table>
+          </details>` : "");
+        return chain + other;
+      })()}
       ${d.officer_reason ? `<p class="qsub" style="margin-top:8px">Current reason (customer-visible): ${esc(d.officer_reason)}</p>` : ""}
     </div>
 
