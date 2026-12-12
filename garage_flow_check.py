@@ -197,6 +197,46 @@ check("10 officer approves on verified numbers",
       s == 200 and r["claim"]["approved_amount_inr"] == det["estimated_payable_inr"],
       f"approved={r['claim']['approved_amount_inr']}")
 
+# ---- 11. THE USER'S FLOW: small claim the engine auto-decided, ops still
+# sends it for a garage estimate and the payout follows the garage numbers.
+# MP-1006 + 8000 bumper -> engine prices ~3000 < NCB at stake -> CCP.
+# Incident 12-06: outside the 3-day duplicate window of claim 1 (12-10)
+# and only 6 days before the report (under the 7-day late line).
+s, c2 = call("/api/claims", {
+    "policy_no": "MP-1006", "claim_type": "accident",
+    "incident_date": "2026-12-06", "garage_id": "G-01",
+    "description": "Bumper broken in a parking scrape.",
+    "declarations": {"driver_had_valid_licence": True, "alcohol_involved": False,
+                     "commercial_use": False, "cause": "collision"},
+    "documents_submitted": ["RC", "DRIVING_LICENCE", "PHOTOS", "REPAIR_ESTIMATE"],
+    "estimate": [{"item": "Front bumper", "part_type": "plastic", "amount_inr": 8000}],
+}, "POST")
+cid2 = c2["claim_id"]
+check("11a small claim auto-decided by engine (not manual review)",
+      c2["status"] in ("CUSTOMER_CONFIRMATION_PENDING", "FAST_TRACK_APPROVED",
+                       "DOCS_PENDING"), f"{c2['status']} payable={c2['estimated_payable_inr']}")
+s, r = call(f"/api/claims/{cid2}/garage-request", {"garage_id": "G-01"}, "POST")
+check("11b ops CAN send it for a garage estimate anyway",
+      s == 200 and r["claim"]["status"] == "GARAGE_ESTIMATE_PENDING", f"{s} {r.get('claim', {}).get('status')}")
+s, r = call(f"/api/garage/jobs/{cid2}/estimate", {
+    "lines": [{"item": "Front bumper (OEM, painted)", "part_type": "plastic", "amount_inr": 11000},
+              {"item": "R&I labour", "part_type": "labour", "amount_inr": 1500}],
+}, "POST", GAR)
+check("11c garage estimate accepted, claim back to MANUAL_REVIEW",
+      r.get("status") == "MANUAL_REVIEW", str(r.get("status")))
+s, det2 = call(f"/api/claims/{cid2}")
+check("11d payout now follows the GARAGE numbers, not the customer's",
+      det2["payout_breakdown"]["source"] == "garage_estimate"
+      and det2["payout_breakdown"]["gross_estimate_inr"] == 12500,
+      f"payable={det2['estimated_payable_inr']}")
+
+# 12. closed claims can't go for an estimate
+s, r = call(f"/api/claims/{cid2}", method="PATCH",
+            body={"status": "REJECT_RECOMMENDED"})
+s, r = call(f"/api/claims/{cid2}", method="PATCH", body={"status": "REJECTED"})
+s, r = call(f"/api/claims/{cid2}/garage-request", {"garage_id": "G-01"}, "POST")
+check("12 rejected (terminal) claim -> garage-request 409", s == 409, str(s))
+
 print()
 fails = [r for r in results if not r[1]]
 print(f"== {len(results) - len(fails)}/{len(results)} checks passed ==")

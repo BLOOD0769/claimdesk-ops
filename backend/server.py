@@ -841,11 +841,13 @@ def confirm_claim(claim_id):
 
 @app.post("/api/claims/<claim_id>/garage-request")
 def request_garage_estimate(claim_id):
-    """Ops sends a verified claim (docs checked, photos seen) to a
-    garage for an itemised, at-market repair estimate. The claim moves
-    to GARAGE_ESTIMATE_PENDING and the named garage sees it in their
-    portal. Allowed from MANUAL_REVIEW / SENIOR_REVIEW only — the
-    playbook's verify-first order, enforced."""
+    """Ops sends a claim to a garage for an itemised, at-market repair
+    estimate. The claim moves to GARAGE_ESTIMATE_PENDING and the named
+    garage sees it in their portal. Allowed from ANY active status —
+    the engine's filing-time call is priced off the customer's own
+    estimate, so the officer can always demand verified numbers before
+    deciding. Only closed claims (REJECTED / SETTLED / AUTO_CLOSED /
+    WITHDRAWN) and claims already waiting for an estimate are blocked."""
     body = request.get_json(silent=True) or {}
     garage_id = (body.get("garage_id") or "").strip()
     note = (body.get("note") or "").strip()
@@ -853,11 +855,14 @@ def request_garage_estimate(claim_id):
         row = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
         if row is None:
             return err(f"No claim with id {claim_id}.", 404, "not_found")
-        if row["status"] not in ("MANUAL_REVIEW", "SENIOR_REVIEW"):
+        if row["status"] in rules.TERMINALS:
             return err(
-                "Only claims in MANUAL_REVIEW or SENIOR_REVIEW go for a garage "
-                f"estimate — {claim_id} is {row['status']}. Verify the documents "
-                "first.", 409, "invalid_transition")
+                f"{claim_id} is closed ({row['status']}) — there is nothing "
+                "left to estimate.", 409, "invalid_transition")
+        if row["status"] == "GARAGE_ESTIMATE_PENDING":
+            return err(
+                f"{claim_id} is already waiting for a garage estimate.",
+                409, "conflict")
         garage = conn.execute("SELECT * FROM garages WHERE garage_id = ?",
                               (garage_id,)).fetchone() if garage_id else None
         if garage is None:

@@ -227,15 +227,23 @@ function renderDetail(d) {
       ${(() => {
         const gr = c.garage_request;
         if (!gr) {
-          const canSend = c.status === "MANUAL_REVIEW" || c.status === "SENIOR_REVIEW";
-          if (!canSend) {
-            return `<p class="qsub" style="margin:4px 0">Garage estimates apply to claims in
-              manual or senior review, after the documents are verified.</p>`;
+          const TERMINALS = ["REJECTED", "SETTLED", "AUTO_CLOSED", "WITHDRAWN"];
+          const closed = TERMINALS.includes(c.status) || c.status === "GARAGE_ESTIMATE_PENDING";
+          if (closed) {
+            return `<p class="qsub" style="margin:4px 0">${c.status === "GARAGE_ESTIMATE_PENDING"
+              ? "Waiting for the workshop's estimate — it appears here the moment they send it."
+              : "This claim is closed — nothing left to estimate."}</p>`;
           }
+          const engineDecided = c.status === "FAST_TRACK_APPROVED"
+            || c.status === "CUSTOMER_CONFIRMATION_PENDING" || c.status === "DOCS_PENDING";
           return `
-            <p class="qsub" style="margin:4px 0">Docs verified and damage unclear? Send the car
-            to a workshop for an itemised, at-market estimate. The garage prices every part;
-            the engine re-runs depreciation on their numbers.</p>
+            <p class="qsub" style="margin:4px 0">${engineDecided
+              ? `The engine priced this from the <b>customer's own estimate</b> — nothing
+               independent yet. Send it to a workshop for verified, at-market numbers
+               before you settle.`
+              : `Docs verified and damage unclear? Send the car to a workshop for an
+               itemised, at-market estimate. The garage prices every part; the engine
+               re-runs depreciation on their numbers.`}</p>
             <div class="action-row">
               <select id="a-garage">
                 ${window.GARAGES.map((g) => `<option value="${esc(g.garage_id)}">
@@ -314,14 +322,16 @@ function renderDetail(d) {
     </div>
 
     <div class="d-section">
-      <h3>Estimate ${c.estimate.length ? "" : "— pending from garage"}</h3>
+      <h3>Estimate ${c.estimate.length ? (d.payout_breakdown?.source === "garage_estimate" ? "— priced from the workshop's verified quote" : "") : "— pending from garage"}</h3>
       ${c.estimate.length ? `
         <table class="est">
           <thead><tr><th>Item</th><th>Part type</th><th class="num">Amount</th></tr></thead>
           <tbody>${estRows}
-            <tr class="total"><td colspan="2">Gross total</td><td class="num">${fmtINR(d.estimate_total_inr)}</td></tr>
+            <tr class="total"><td colspan="2">Gross total${d.payout_breakdown?.source === "garage_estimate" ? " (workshop)" : ""}</td><td class="num">${fmtINR(d.payout_breakdown?.source === "garage_estimate" ? d.payout_breakdown.gross_estimate_inr : d.estimate_total_inr)}</td></tr>
             ${d.estimated_payable_inr != null ? `
-            <tr class="total"><td colspan="2">Estimated payout (Part A engine)</td><td class="num">${fmtINR(d.estimated_payable_inr)}</td></tr>` : ""}
+            <tr class="total"><td colspan="2">${d.payout_breakdown?.source === "garage_estimate"
+              ? "Estimated payout (from the workshop's verified numbers)"
+              : "Estimated payout (Part A engine, on the customer's numbers)"}</td><td class="num">${fmtINR(d.estimated_payable_inr)}</td></tr>` : ""}
           </tbody>
         </table>` : `<p class="qsub">No estimate lines yet.</p>`}
       ${d.payout_breakdown ? `

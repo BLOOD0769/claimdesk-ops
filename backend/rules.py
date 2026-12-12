@@ -58,6 +58,10 @@ TRANSITIONS = {
 # zero-dep 2-claim limit; kept here so both levels share one definition).
 APPROVED_LIKE = ("FAST_TRACK_APPROVED", "APPROVED", "SETTLED")
 
+# Closed for good: no further actions (no status changes, no garage
+# estimates). Everything else is fair game for the officer.
+TERMINALS = ("REJECTED", "SETTLED", "AUTO_CLOSED", "WITHDRAWN")
+
 CLAIM_TYPES = ["accident", "theft", "flood", "glass"]
 
 PART_TYPES = [
