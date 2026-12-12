@@ -148,6 +148,7 @@ $("btn-check-policy").onclick = async () => {
     const data = await api(`/api/policies?policy_no=${encodeURIComponent(policyNo)}&reg_no=${encodeURIComponent(regNo)}`);
     state.policy = data.policy;
     const p = data.policy;
+    $("policy-card").className = "confirm-card";
     $("policy-card").hidden = false;
     $("policy-card").innerHTML = `
       <div class="name">✓ ${p.holder_first_name}'s ${p.make_model}</div>
@@ -155,7 +156,16 @@ $("btn-check-policy").onclick = async () => {
       <div class="meta">Covered ${p.start_date} to ${p.end_date}${p.zero_dep_addon ? " · zero-depreciation add-on" : ""}</div>`;
   } catch (e) {
     state.policy = null;
-    $("policy-card").hidden = true;
+    // A 404 here is usually a typo — but it's also the first moment an
+    // unregistered person realises claims need a policy. Say both.
+    $("policy-card").className = "confirm-card lookup-error";
+    $("policy-card").hidden = false;
+    $("policy-card").innerHTML = `
+      <div class="lookup-help">
+        <h4>We couldn't find that policy</h4>
+        <p><strong>Double-check for typos</strong> — the policy number and registration must match your policy document exactly (try removing spaces).</p>
+        <p><strong>New to us?</strong> You can only file a claim if you've already purchased a policy from us. Your vehicle is registered at the time of policy purchase — that's the record this check looks for. If you haven't bought a policy yet, contact us or your agent to buy one first, then come right back.</p>
+      </div>`;
     toast(e.message);
   }
 };

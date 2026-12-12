@@ -141,6 +141,15 @@ textarea { resize: vertical; }
 .confirm-card .name { font-weight: 700; }
 .confirm-card .meta { font-size: 13px; color: var(--ink-soft); margin-top: 2px; }
 
+/* ---------- lookup help (policy not found) ---------- */
+.confirm-card.lookup-error { background: #fdf1f0; border-color: #f0c4c0; }
+.lookup-help {
+  text-align: left;
+}
+.lookup-help h4 { margin: 0 0 6px; font-size: 14.5px; color: var(--red); }
+.lookup-help p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+.lookup-help p:last-child { margin-bottom: 0; }
+
 /* ---------- garage list ---------- */
 .garage-list { display: flex; flex-direction: column; gap: 8px; }
 .garage {

@@ -163,6 +163,11 @@ file claim
 
 Every automated decision is visible and overridable: the ops drawer shows the flags and the exact rule reason ("Automated decision — human can override"), and the customer timeline gets a plain-language sentence instead of rule jargon.
 
+## FAQ
+
+**I'm not registered — my vehicle number isn't found. Can I register and file a claim?**
+You can only file a claim if you have already purchased a policy from us. At the time of policy purchase, you would have registered — your policy and vehicle details are exactly the record the claim form verifies. If you haven't bought a policy yet, buy one first (contact us or your agent); once it's issued, your details will be found here and claiming takes two minutes. If you *do* hold a policy and the lookup still fails, check both values for typos against your policy document — they must match exactly. The filing wizard shows this guidance inline the moment a lookup fails.
+
 ## Design notes (the "why" behind the code)
 
 - **`backend/rules.py` is the single source of truth** for statuses, claim types and the B1 document matrix — both apps read it via `/api/meta`, and Level 2's engine will import the same constants instead of redefining them.
