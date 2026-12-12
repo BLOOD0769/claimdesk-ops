@@ -58,7 +58,8 @@ CREATE TABLE IF NOT EXISTS claims (
     created_at          TEXT NOT NULL,
     estimated_payable_inr INTEGER,      -- Part A engine result at filing
     payout_breakdown    TEXT,           -- JSON breakdown behind that estimate
-    officer_reason      TEXT            -- latest customer-facing reason from ops
+    officer_reason      TEXT,           -- latest customer-facing reason from ops
+    flags               TEXT NOT NULL DEFAULT '[]'  -- B2 flags + triage flags (JSON)
 );
 
 CREATE TABLE IF NOT EXISTS claim_events (
@@ -142,8 +143,8 @@ def _seed(conn):
                    garage_id, description, declarations, documents_submitted,
                    estimate, status, status_updated_at, reminders_sent,
                    last_reminder_at, approved_amount_inr, created_at,
-                   estimated_payable_inr, payout_breakdown, officer_reason
-               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   estimated_payable_inr, payout_breakdown, officer_reason, flags
+               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 c["claim_id"], c["policy_no"], c["claim_type"],
                 c["incident_date"], c["reported_at"], c["garage_id"],
@@ -154,7 +155,7 @@ def _seed(conn):
                 c["status"], c.get("status_updated_at"),
                 c.get("reminders_sent", 0), c.get("last_reminder_at"),
                 c.get("approved_amount_inr"), c["reported_at"],
-                None, None, None,
+                None, None, None, "[]",
             ),
         )
         # Synthesize a readable history for seeded claims (display-only;

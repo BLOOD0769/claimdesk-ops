@@ -13,7 +13,10 @@ import clock
 import db
 import rules
 from clock import now_str, today_str  # one place that knows about time
+from engine import sla as engine_sla
+from engine.flags import compute_flags
 from engine.payout import compute_payout
+from engine.triage import triage
 
 app = Flask(__name__)
 
@@ -50,6 +53,7 @@ def claim_row_to_dict(row):
         "approved_amount_inr": row["approved_amount_inr"],
         "estimated_payable_inr": row["estimated_payable_inr"],
         "officer_reason": row["officer_reason"],
+        "flags": json.loads(row["flags"] or "[]"),
     }
 
 
@@ -75,9 +79,31 @@ def add_notification(conn, claim_id, template, to_role="customer", payload=""):
     )
 
 
-# Level 1: only the ACK is automatic. The other templates (DOCS_MISSING,
-# APPROVED, NCB_ADVISORY, and the deliberate silence around rejections)
-# arrive with Level 2's playbook engine.
+# Level 2: only the ACK is automatic for MANUAL_REVIEW-style outcomes.
+# The playbook's templates (DOCS_MISSING, APPROVED, NCB_ADVISORY) are
+# added by the engine; rejections get NOTHING automatic.
+CONTRACT_TEMPLATES = {
+    "DOCS_PENDING": "DOCS_MISSING",
+    "FAST_TRACK_APPROVED": "APPROVED",
+    "CUSTOMER_CONFIRMATION_PENDING": "NCB_ADVISORY",
+}
+
+# What the customer's timeline says about an automated decision. The
+# rule text itself (R1-R8 + reason) stays ops-only in the audit trail.
+PUBLIC_ENGINE_WORDING = {
+    "FAST_TRACK_APPROVED": "Good news — your claim is approved.",
+    "DOCS_PENDING": "We need your documents before we can review the claim.",
+    "MANUAL_REVIEW": "A claims officer is reviewing your claim.",
+    "SENIOR_REVIEW": "A senior claims officer is reviewing your claim.",
+    "CUSTOMER_CONFIRMATION_PENDING":
+        "We need your decision: the payout is smaller than the no-claim "
+        "bonus you'd lose by claiming.",
+    # REJECT_RECOMMENDED: intentionally no public wording. Rejections are
+    # only ever RECOMMENDED — until a human confirms, the customer sees
+    # nothing about a rejection.
+}
+
+
 def contract_response(conn, claim):
     missing = rules.missing_documents(
         claim["claim_type"], json.loads(claim["documents_submitted"]))
@@ -87,7 +113,7 @@ def contract_response(conn, claim):
     return {
         "claim_id": claim["claim_id"],
         "status": claim["status"],
-        "flags": [],                    # Level 2 (B2)
+        "flags": json.loads(claim["flags"] or "[]"),
         "estimated_payable_inr": claim["estimated_payable_inr"] or 0,
         "missing_documents": missing,
         "notifications": notifs,
@@ -106,20 +132,70 @@ def prior_approved_count(conn, policy_no, claim_id, start_date, end_date):
     ).fetchone()[0]
 
 
-def compute_and_store_payout(conn, claim):
-    """Run the Part A engine for a freshly filed claim and persist the
-    result (estimated_payable_inr + breakdown) on the claim."""
-    policy = conn.execute("SELECT * FROM policies WHERE policy_no = ?",
-                          (claim["policy_no"],)).fetchone()
+def duplicate_count(conn, policy_no, claim_id, incident_date):
+    """B2 DUPLICATE_SUSPECTED input: other claims on this policy —
+    ignoring REJECTED and AUTO_CLOSED ones — whose incident date falls
+    within 3 days (inclusive) of this claim's."""
+    return conn.execute(
+        """SELECT COUNT(*) FROM claims
+           WHERE policy_no = ? AND claim_id != ?
+             AND status NOT IN ('REJECTED', 'AUTO_CLOSED')
+             AND abs(julianday(incident_date) - julianday(?)) <= 3.0""",
+        (policy_no, claim_id, incident_date)).fetchone()[0]
+
+
+def process_new_claim(conn, claim, policy, garage_network):
+    """The B1 -> B4 pipeline for a freshly filed claim: payout, flags,
+    triage (status), notifications and the engine audit event. Zero LLM.
+
+    Order matters: B1 documents -> Part A payout -> B2 flags -> B3
+    triage -> B4 notifications. Missing documents are computed for every
+    claim regardless of the triage outcome (B1 runs first in the
+    playbook)."""
     prior = prior_approved_count(conn, claim["policy_no"], claim["claim_id"],
                                  policy["start_date"], policy["end_date"])
     breakdown = compute_payout(
         dict(policy), claim["claim_type"], claim["incident_date"],
         json.loads(claim["estimate"]), prior)
+    payable = breakdown["estimated_payable_inr"]
+
+    flags = compute_flags(
+        dict(policy), claim["claim_type"], claim["incident_date"],
+        claim["reported_at"], breakdown["gross_estimate_inr"], payable,
+        prior, duplicate_count(conn, claim["policy_no"], claim["claim_id"],
+                               claim["incident_date"]))
+
+    missing = rules.missing_documents(
+        claim["claim_type"], json.loads(claim["documents_submitted"]))
+    status, extra_flags, reason = triage(
+        dict(policy), claim["incident_date"], json.loads(claim["declarations"]),
+        claim["claim_type"], missing, flags, payable, garage_network)
+    all_flags = flags + [f for f in extra_flags if f not in flags]
+
+    # R1/R2 outcomes pay nothing (payout 0), even though the Part A math
+    # was still needed to get here. The breakdown is kept for the ops
+    # drawer — it shows what WOULD have been payable.
+    if status == "REJECT_RECOMMENDED":
+        payable = 0
+
     conn.execute(
-        "UPDATE claims SET estimated_payable_inr = ?, payout_breakdown = ? WHERE claim_id = ?",
-        (breakdown["estimated_payable_inr"], json.dumps(breakdown), claim["claim_id"]))
-    return breakdown
+        """UPDATE claims SET status = ?, status_updated_at = ?,
+                  estimated_payable_inr = ?, payout_breakdown = ?, flags = ?
+           WHERE claim_id = ?""",
+        (status, now_str(), payable, json.dumps(breakdown),
+         json.dumps(all_flags), claim["claim_id"]))
+
+    # B4: ACK was stored at insert; the status template follows. A
+    # REJECT_RECOMMENDED claim gets NO automatic notification.
+    template = CONTRACT_TEMPLATES.get(status)
+    if template:
+        add_notification(conn, claim["claim_id"], template)
+
+    # The decision itself, dual-worded: ops sees the rule + reason, the
+    # customer sees a plain sentence (nothing at all for rejections).
+    add_event(conn, claim["claim_id"], "engine", "TRIAGED", reason,
+              PUBLIC_ENGINE_WORDING.get(status, ""))
+    return status, all_flags, payable
 
 
 # ---------------------------------------------------------------- CORS
@@ -292,15 +368,24 @@ def file_claim():
         add_notification(conn, claim_id, "ACK")
 
         claim = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
-        compute_and_store_payout(conn, claim)
+        process_new_claim(conn, claim, policy, bool(garage["network"]))
         claim = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
         return jsonify(contract_response(conn, claim)), 201
 
 
 @app.post("/api/admin/run-sla")
-def run_sla():
-    # Level 2 (B5). The contract shape exists now; the rules arrive with L2.
-    return jsonify({"actions": []})
+def run_sla_endpoint():
+    """B5 on demand: apply S1-S3 as of the given `now`. Deterministic —
+    the same now always produces the same actions."""
+    body = request.get_json(silent=True) or {}
+    now = body.get("now") or now_str()
+    try:
+        datetime.strptime(now, "%Y-%m-%dT%H:%M:%S")
+    except (TypeError, ValueError):
+        return err("now must look like 2026-12-12T18:00:00.")
+    with db.connect() as conn:
+        actions = engine_sla.run_sla(conn, now)
+    return jsonify({"actions": actions})
 
 
 # ---------------------------------------------------------------- queue + detail

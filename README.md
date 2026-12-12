@@ -97,7 +97,7 @@ Files a new claim. Body is one claim object, same shape as `data/practice_claims
 ```
 
 #### `POST /api/admin/run-sla`
-Runs the SLA job as of a given `now` (Level 1: shape only; the S1–S3 rules land with Level 2).
+Runs the SLA job as of a given `now`. Applies S1–S3: reminders for docs-pending claims (72h cadence, max 3), auto-close after 3 reminders + 15 days, breach alerts for reviews older than 48h (one per status episode). Deterministic — the same `now` always produces the same actions; the job also runs on a schedule (every 6h, configurable via `CLAIMDESK_SLA_INTERVAL`).
 - **Request body:** `{"now": "2026-12-12T18:00:00"}`
 - **Response:** `{"actions": [{"claim_id": "CL-0111", "action": "REMINDER_SENT"}]}`
 
@@ -131,8 +131,37 @@ All timestamps are IST with no timezone suffix. Two clocks, on purpose: validati
 ## What's done, what isn't
 
 - [x] Level 1 — both apps + backend on their own ports; file → queue → act → track loop verified end-to-end; data survives restart; reset restores seed; this README runs it in 2 commands.
-- [ ] Level 2 — triage engine, payout calculator, notifications and SLA job (`python check_practice.py http://localhost:8000` → target 7/7). The contract endpoints and shared rules vocabulary (`backend/rules.py`) are already in place.
-- [ ] Level 3 — awaiting PO go-ahead.
+- [x] Level 2 — the automation engine (`backend/engine/`, zero LLM): B1 document matrix, Part A payout (depreciation by part type & completed-month car age, zero-dep add-on with its 2-claim limit, ₹1,000 deductible, IDV cap, theft = IDV − 1000), B2 flags (early claim, late intimation, suspected duplicate, total-loss candidate, high value, zero-dep exhausted), B3 triage R1–R8 first-match-wins including the NCB advisory (R6: when the payout is less than the no-claim bonus at stake, the *customer* decides), B4 notifications to an outbox (rejections are **never** auto-sent), B5 SLA job (reminders → auto-close → breach alerts) running on a schedule *and* on demand with a given `now`. Verified: `python check_practice.py http://localhost:8000` → **7/7**, run-sla → exactly the 3 expected actions, plus `engine_check.py` (26/26 against hand-computed oracle) and `privacy_check.py` (36/36).
+- [ ] Level 3 — awaiting PO go-ahead (option 3B: ops reviewer copilot).
+
+## How the engine decides (the 60-second tour)
+
+```
+file claim
+   │
+   ├─ B1  required docs by claim type → missing_documents (always computed)
+   ├─ A   payout: per-line depreciation (plastic/rubber 50%, fibreglass 30%,
+   │      paint 25%, glass 0%, metal by car age 0–40%), zero-dep skips it all
+   │      for the first 2 approved claims, then −₹1,000 deductible, capped at IDV
+   ├─ B2  flags: EARLY_CLAIM · LATE_INTIMATION · DUPLICATE_SUSPECTED ·
+   │      TOTAL_LOSS_CANDIDATE · HIGH_VALUE · ZERO_DEP_EXHAUSTED
+   ├─ B3  triage, first match wins:
+   │      R1 policy inactive → REJECT_RECOMMENDED
+   │      R2 exclusion (no licence / alcohol / commercial / breakdown / wear)
+   │      R3 docs missing → DOCS_PENDING
+   │      R4 theft / total loss / high value → SENIOR_REVIEW
+   │      R5 early / late / duplicate → MANUAL_REVIEW
+   │      R6 payout < NCB at stake → CUSTOMER_CONFIRMATION_PENDING (+NCB_ADVISORY)
+   │      R7 ≤ ₹25,000 at network garage → FAST_TRACK_APPROVED
+   │      R8 otherwise → MANUAL_REVIEW
+   ├─ B4  outbox: ACK always; DOCS_MISSING / APPROVED / NCB_ADVISORY by status;
+   │      rejections: NOTHING automatic — a human must confirm first
+   └─ event: the rule + reason is written to the audit trail, so ops sees
+      "R7: payout ₹6,750 ≤ ₹25,000 at a network garage -> fast track" on
+      every claim the engine touched
+```
+
+Every automated decision is visible and overridable: the ops drawer shows the flags and the exact rule reason ("Automated decision — human can override"), and the customer timeline gets a plain-language sentence instead of rule jargon.
 
 ## Design notes (the "why" behind the code)
 

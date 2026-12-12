@@ -6,8 +6,11 @@
 
 Ctrl+C stops all three.
 """
+import os
 import sys
 import threading
+import time
+from datetime import datetime
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,6 +35,35 @@ def run_backend():
                    use_reloader=False)
 
 
+def run_sla_scheduler():
+    """B5's schedule: the SLA job also runs on a timer, not only on
+    demand. Interval is hours (default 6) so a live demo is never
+    disturbed mid-flight; set CLAIMDESK_SLA_INTERVAL=0 to disable. The
+    job computes against the real clock and is idempotent per episode
+    (S1 self-cools 72h, S2 closes the claim, S3 raises one breach per
+    status episode)."""
+    interval_h = float(os.environ.get("CLAIMDESK_SLA_INTERVAL", "6"))
+    if interval_h <= 0:
+        print("  sla schedule   disabled (CLAIMDESK_SLA_INTERVAL=0)", flush=True)
+        return
+    from engine import sla as engine_sla
+
+    def loop():
+        while True:
+            time.sleep(interval_h * 3600)
+            now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+            try:
+                with db.connect() as conn:
+                    actions = engine_sla.run_sla(conn, now)
+                if actions:
+                    print(f"  sla schedule   {now} -> {actions}", flush=True)
+            except Exception as e:  # noqa: BLE001  (a schedule never dies)
+                print(f"  sla schedule   error: {e}", flush=True)
+
+    threading.Thread(target=loop, daemon=True).start()
+    print(f"  sla schedule   every {interval_h:g}h (plus on-demand run-sla)", flush=True)
+
+
 if __name__ == "__main__":
     # Fault tolerance: if the database file is missing or half-built,
     # a fresh start recreates and reseeds it automatically.
@@ -41,6 +73,7 @@ if __name__ == "__main__":
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
     print("ClaimDesk is starting:", flush=True)
+    run_sla_scheduler()
     for port, folder, label in (
         (3000, ROOT / "customer-app", "customer app"),
         (3001, ROOT / "ops-app", "ops app"),

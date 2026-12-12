@@ -14,6 +14,19 @@ const DOC_LABELS = {
   BOTH_KEYS: "Both keys",
 };
 
+// B2 + triage flags, in words a human reads at a glance.
+const FLAG_LABELS = {
+  EARLY_CLAIM: "Early claim",
+  LATE_INTIMATION: "Late intimation",
+  DUPLICATE_SUSPECTED: "Duplicate suspected",
+  TOTAL_LOSS_CANDIDATE: "Total loss candidate",
+  HIGH_VALUE: "High value",
+  ZERO_DEP_EXHAUSTED: "Zero-dep exhausted",
+  NCB_ADVISORY: "NCB advisory",
+  POLICY_INACTIVE: "Policy inactive",
+  EXCLUSION: "Exclusion",
+};
+
 let currentDetailId = null;
 let currentDetail = null;
 
@@ -194,6 +207,19 @@ function renderDetail(d) {
              style="margin-top:8px" value="${c.officer_reason || ""}">
       <textarea id="a-note" rows="2" placeholder="Internal note (customer never sees these)…" style="margin-top:8px"></textarea>
       <button class="btn" id="a-save-note" style="margin-top:8px">Add note</button>
+    </div>
+
+    <div class="d-section">
+      <h3>Automated decision <span class="qsub">(engine, at filing — human can override)</span></h3>
+      ${(c.flags || []).length
+        ? `<div class="flag-chips">${c.flags.map((f) =>
+            `<span class="flag-chip">${FLAG_LABELS[f] || f}</span>`).join("")}</div>`
+        : `<p class="qsub" style="margin:4px 0">No flags raised.</p>`}
+      ${(() => {
+        const t = d.events.filter((e) => e.action === "TRIAGED").slice(-1)[0];
+        return t ? `<p class="triage-reason">${t.detail}</p>`
+                 : `<p class="qsub" style="margin:4px 0">Trialed manually (filed before the engine landed).</p>`;
+      })()}
     </div>
 
     <div class="d-section">

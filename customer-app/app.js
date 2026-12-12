@@ -175,14 +175,21 @@ document.querySelectorAll(".type-card").forEach((btn) => {
 
 $("garage-city-filter").oninput = renderGarages;
 
-function renderGarages() {
+async function renderGarages() {
+  // Lazy self-heal: if boot's garages fetch raced the backend (fresh
+  // start, slow disk), retry here instead of showing a dead loader.
+  if (!state.garages.length) {
+    try { state.garages = (await api("/api/garages")).garages; } catch {}
+  }
   const filter = $("garage-city-filter").value.trim().toLowerCase();
   const list = state.garages.filter(
     (g) => !filter || g.city.toLowerCase().includes(filter) || g.name.toLowerCase().includes(filter)
   );
   const el = $("garage-list");
   if (!list.length) {
-    el.innerHTML = `<p class="empty">No garages match "${filter}". Clear the filter to see all of them.</p>`;
+    el.innerHTML = filter
+      ? `<p class="empty">No garages match "${filter}". Clear the filter to see all of them.</p>`
+      : `<p class="empty">Couldn't load the garage list — check your connection and try again.</p>`;
     return;
   }
   el.innerHTML = list.map((g) => `
@@ -288,10 +295,12 @@ $("btn-submit").onclick = async () => {
 
   try {
     const resp = await api("/api/claims", { method: "POST", body });
-    // Pull the customer-safe view so the success screen can show the
-    // payout estimate straight away.
+    // Pull the customer-safe view (two-factor: we know both values) so
+    // the success screen can show the payout estimate straight away.
     let detail = null;
-    try { detail = await api(`/api/customer/claims/${encodeURIComponent(resp.claim_id)}`); } catch {}
+    try {
+      detail = await api(`/api/customer/claims/${encodeURIComponent(resp.claim_id)}?policy_no=${encodeURIComponent(state.policy.policy_no)}`);
+    } catch {}
     showSuccess(resp, detail);
   } catch (e) {
     toast(e.message);
@@ -304,12 +313,21 @@ function showSuccess(resp, detail) {
   $("success-card").hidden = false;
   $("success-claim-id").textContent = resp.claim_id;
   const payout = detail && detail.estimated_payable_inr != null
-    ? ` Based on what you've told us, your estimated payout is <strong>${fmtINR(detail.estimated_payable_inr)}</strong> — track the claim to see the full breakdown.`
+    ? ` Your estimated payout is <strong>${fmtINR(detail.estimated_payable_inr)}</strong> — the track view shows exactly how we got there.`
     : "";
-  $("success-next").innerHTML =
-    resp.missing_documents.length
-      ? `Next: send us ${resp.missing_documents.map((d) => DOC_LABELS[d] || d).join(", ")}.${payout}`
-      : `Next: our team reviews the claim. You'll see every update on the tracker.${payout}`;
+  // The engine has already triaged the claim by now, so speak the
+  // outcome, not a generic "we'll review it".
+  let next;
+  if (resp.status === "FAST_TRACK_APPROVED") {
+    next = `Good news — your claim is already <strong>approved</strong>. Repairs can start at your network garage, cashless.${payout}`;
+  } else if (resp.missing_documents.length) {
+    next = `Next: send us ${resp.missing_documents.map((d) => DOC_LABELS[d] || d).join(", ")}.${payout}`;
+  } else if (resp.status === "CUSTOMER_CONFIRMATION_PENDING") {
+    next = `Before we go ahead, one decision is yours: the payout is smaller than the No-Claim Bonus you'd lose at renewal.${payout}`;
+  } else {
+    next = `Next: our team reviews the claim. You'll see every update on the tracker.${payout}`;
+  }
+  $("success-next").innerHTML = next;
   $("btn-track-now").onclick = () => {
     switchTab("track");
     $("track-id").value = resp.claim_id;
