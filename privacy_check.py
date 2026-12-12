@@ -47,6 +47,8 @@ new_claim = {
 s, filed = call("/api/claims", new_claim, "POST")
 cid = filed["claim_id"]
 check("claim filed via contract (no reported_at sent)", s == 201, filed)
+check("contract now returns engine payout (PC-1 shape -> 6750)",
+      filed["estimated_payable_inr"] == 6750, filed.get("estimated_payable_inr"))
 call(f"/api/claims/{cid}", {"status": "MANUAL_REVIEW",
      "reason": "SECRET-REASON verifying invoice"}, "PATCH")
 call(f"/api/claims/{cid}/notes", {"text": "SECRET-NOTE invoice follows tomorrow."}, "POST")
@@ -57,7 +59,11 @@ s, cust = call(f"/api/customer/claims/{cid}")
 body = json.dumps(cust)
 check("customer endpoint exists", s == 200, s)
 check("no internal note text", "SECRET-NOTE" not in body)
-check("no ops reason text", "SECRET-REASON" not in body)
+# Product decision (12:45): the officer's reason is now CUSTOMER-FACING.
+# It must appear in officer_reason, and the ops note must still never leak.
+check("officer reason is customer-facing", cust.get("officer_reason") == "SECRET-REASON verifying invoice",
+      cust.get("officer_reason"))
+check("no note text in officer_reason", "SECRET-NOTE" not in (cust.get("officer_reason") or ""))
 check("no NCB percent", "ncb_percent" not in body)
 check("no OD premium", "base_od_premium" not in body and "premium" not in body)
 check("no IDV", "idv_inr" not in body and "IDV" not in body)
@@ -74,7 +80,7 @@ check("timeline has status move (public wording)",
 check("timeline note is safe wording",
       any(e["what"] == "Update from the claims team" for e in tl))
 check("timeline never leaks note content",
-      all("SECRET" not in e["what"] for e in tl))
+      all("SECRET-NOTE" not in e["what"] for e in tl))
 
 print()
 print("== 2. ops endpoint still has internals (unchanged behavior) ==")

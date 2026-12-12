@@ -11,6 +11,7 @@ from flask import Flask, jsonify, request
 
 import db
 import rules
+from engine.payout import compute_payout
 
 app = Flask(__name__)
 
@@ -54,6 +55,8 @@ def claim_row_to_dict(row):
         "reminders_sent": row["reminders_sent"],
         "last_reminder_at": row["last_reminder_at"],
         "approved_amount_inr": row["approved_amount_inr"],
+        "estimated_payable_inr": row["estimated_payable_inr"],
+        "officer_reason": row["officer_reason"],
     }
 
 
@@ -92,10 +95,38 @@ def contract_response(conn, claim):
         "claim_id": claim["claim_id"],
         "status": claim["status"],
         "flags": [],                    # Level 2 (B2)
-        "estimated_payable_inr": 0,     # Level 2 (Part A payout engine)
+        "estimated_payable_inr": claim["estimated_payable_inr"] or 0,
         "missing_documents": missing,
         "notifications": notifs,
     }
+
+
+def prior_approved_count(conn, policy_no, claim_id, start_date, end_date):
+    """Approved claims (M-5 definition) on this policy within its year."""
+    placeholders = ", ".join("?" for _ in rules.APPROVED_LIKE)
+    return conn.execute(
+        f"""SELECT COUNT(*) FROM claims
+            WHERE policy_no = ? AND claim_id != ?
+              AND status IN ({placeholders})
+              AND incident_date BETWEEN ? AND ?""",
+        (policy_no, claim_id, *rules.APPROVED_LIKE, start_date, end_date)
+    ).fetchone()[0]
+
+
+def compute_and_store_payout(conn, claim):
+    """Run the Part A engine for a freshly filed claim and persist the
+    result (estimated_payable_inr + breakdown) on the claim."""
+    policy = conn.execute("SELECT * FROM policies WHERE policy_no = ?",
+                          (claim["policy_no"],)).fetchone()
+    prior = prior_approved_count(conn, claim["policy_no"], claim["claim_id"],
+                                 policy["start_date"], policy["end_date"])
+    breakdown = compute_payout(
+        dict(policy), claim["claim_type"], claim["incident_date"],
+        json.loads(claim["estimate"]), prior)
+    conn.execute(
+        "UPDATE claims SET estimated_payable_inr = ?, payout_breakdown = ? WHERE claim_id = ?",
+        (breakdown["estimated_payable_inr"], json.dumps(breakdown), claim["claim_id"]))
+    return breakdown
 
 
 # ---------------------------------------------------------------- CORS
@@ -236,7 +267,13 @@ def file_claim():
 
         reported_at = body.get("reported_at") or now_str()
         conn.execute(
-            """INSERT INTO claims VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO claims (
+                   claim_id, policy_no, claim_type, incident_date, reported_at,
+                   garage_id, description, declarations, documents_submitted,
+                   estimate, status, status_updated_at, reminders_sent,
+                   last_reminder_at, approved_amount_inr, created_at,
+                   estimated_payable_inr, payout_breakdown, officer_reason
+               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 claim_id, policy["policy_no"], body["claim_type"],
                 body["incident_date"], reported_at, body["garage_id"],
@@ -246,11 +283,14 @@ def file_claim():
                 json.dumps(estimate),
                 "SUBMITTED", now_str(),
                 0, None, None, now_str(),
+                None, None, None,
             ),
         )
         add_event(conn, claim_id, "customer", "FILED", "Claim filed", "Claim filed")
         add_notification(conn, claim_id, "ACK")
 
+        claim = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
+        compute_and_store_payout(conn, claim)
         claim = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
         return jsonify(contract_response(conn, claim)), 201
 
@@ -357,6 +397,10 @@ def claim_detail(claim_id):
             "required_documents": rules.REQUIRED_DOCS.get(claim["claim_type"], []),
             "missing_documents": rules.missing_documents(claim["claim_type"], submitted),
             "estimate_total_inr": estimate_total(estimate),
+            "estimated_payable_inr": row["estimated_payable_inr"],
+            "payout_breakdown": (json.loads(row["payout_breakdown"])
+                                 if row["payout_breakdown"] else None),
+            "officer_reason": row["officer_reason"],
             "events": events,
             "notes": note_rows,
         })
@@ -438,6 +482,11 @@ def customer_claim(claim_id):
             "missing_documents": rules.missing_documents(row["claim_type"], submitted),
             "estimate": estimate,
             "estimate_total_inr": estimate_total(estimate),
+            "estimated_payable_inr": row["estimated_payable_inr"],
+            "payout_breakdown": (json.loads(row["payout_breakdown"])
+                                 if row["payout_breakdown"] else None),
+            "approved_amount_inr": row["approved_amount_inr"],
+            "officer_reason": row["officer_reason"],
             "timeline": customer_timeline(conn, claim_id),
         })
 
@@ -452,21 +501,29 @@ def update_status(claim_id):
     if new_status not in rules.STATUSES:
         return err("Unknown status. Pick from: " + ", ".join(rules.STATUSES))
     with db.connect() as conn:
-        row = conn.execute("SELECT status FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
+        row = conn.execute("SELECT status, officer_reason FROM claims WHERE claim_id = ?",
+                           (claim_id,)).fetchone()
         if row is None:
             return err(f"No claim with id {claim_id}.", 404, "not_found")
         old = row["status"]
         if old == new_status:
             return err(f"Claim is already {new_status}.", 409, "conflict")
+        # The reason is customer-facing by product decision: it explains
+        # the decision to the policyholder. Notes remain internal.
+        reason = (body.get("reason") or "").strip()
+        officer_reason = reason or row["officer_reason"]
         conn.execute(
-            "UPDATE claims SET status = ?, status_updated_at = ? WHERE claim_id = ?",
-            (new_status, now_str(), claim_id))
+            "UPDATE claims SET status = ?, status_updated_at = ?, officer_reason = ? WHERE claim_id = ?",
+            (new_status, now_str(), officer_reason, claim_id))
         detail = f"Status changed from {old} to {new_status}"
-        if body.get("reason"):
-            detail += f" -- {body['reason']}"
-        # The customer sees THAT the status moved, never the ops reason.
+        public = f"Moved from {old} to {new_status}"
+        if reason:
+            detail += f" -- {reason}"
+            public += f" — {reason}"
+        # The customer sees THAT the status moved and the officer's
+        # reason; internal note text never reaches them.
         add_event(conn, claim_id, body.get("actor") or "ops", "STATUS_CHANGED",
-                  detail, f"Moved from {old} to {new_status}")
+                  detail, public)
     return claim_detail(claim_id)
 
 

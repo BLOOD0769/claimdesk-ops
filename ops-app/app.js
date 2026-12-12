@@ -190,7 +190,9 @@ function renderDetail(d) {
         </select>
         <button class="btn btn-primary" id="a-save-status">Save status</button>
       </div>
-      <textarea id="a-note" rows="2" placeholder="Add an internal note (customer never sees these)…" style="margin-top:8px"></textarea>
+      <input id="a-reason" type="text" placeholder="Reason for the change — the customer sees this"
+             style="margin-top:8px" value="${c.officer_reason || ""}">
+      <textarea id="a-note" rows="2" placeholder="Internal note (customer never sees these)…" style="margin-top:8px"></textarea>
       <button class="btn" id="a-save-note" style="margin-top:8px">Add note</button>
     </div>
 
@@ -236,8 +238,19 @@ function renderDetail(d) {
           <thead><tr><th>Item</th><th>Part type</th><th class="num">Amount</th></tr></thead>
           <tbody>${estRows}
             <tr class="total"><td colspan="2">Gross total</td><td class="num">${fmtINR(d.estimate_total_inr)}</td></tr>
+            ${d.estimated_payable_inr != null ? `
+            <tr class="total"><td colspan="2">Estimated payout (Part A engine)</td><td class="num">${fmtINR(d.estimated_payable_inr)}</td></tr>` : ""}
           </tbody>
         </table>` : `<p class="qsub">No estimate lines yet.</p>`}
+      ${d.payout_breakdown ? `
+        <details style="margin-top:8px"><summary class="qsub">Payout breakdown (${d.payout_breakdown.zero_dep_applied ? "zero-dep applied" : "with depreciation"})</summary>
+          <table class="est">
+            <tbody>${d.payout_breakdown.lines.map((l) => `
+              <tr><td>${l.item}</td><td>${l.depreciation_percent}% dep</td><td class="num">${fmtINR(l.payable_inr)}</td></tr>`).join("")}
+            <tr class="total"><td colspan="2">After deductible</td><td class="num">${fmtINR(d.payout_breakdown.estimated_payable_inr)}</td></tr>
+          </tbody></table>
+        </details>` : ""}
+      ${d.officer_reason ? `<p class="qsub" style="margin-top:8px">Current reason (customer-visible): ${d.officer_reason}</p>` : ""}
     </div>
 
     <div class="d-section">
@@ -286,9 +299,9 @@ async function saveStatus() {
   try {
     currentDetail = await api(`/api/claims/${currentDetailId}`, {
       method: "PATCH",
-      body: { status, actor: "ops" },
+      body: { status, actor: "ops", reason: $("a-reason").value.trim() },
     });
-    toast(`Status set to ${status}.`, false);
+    toast(`Status set to ${status}. Reason is visible to the customer.`, false);
     renderDetail(currentDetail);
     loadQueue();
   } catch (e) {

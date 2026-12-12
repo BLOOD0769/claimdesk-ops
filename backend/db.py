@@ -10,6 +10,8 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from engine.payout import compute_payout
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 DB_PATH = ROOT / "claimdesk.db"
@@ -53,7 +55,10 @@ CREATE TABLE IF NOT EXISTS claims (
     reminders_sent      INTEGER NOT NULL DEFAULT 0,
     last_reminder_at    TEXT,
     approved_amount_inr INTEGER,
-    created_at          TEXT NOT NULL
+    created_at          TEXT NOT NULL,
+    estimated_payable_inr INTEGER,      -- Part A engine result at filing
+    payout_breakdown    TEXT,           -- JSON breakdown behind that estimate
+    officer_reason      TEXT            -- latest customer-facing reason from ops
 );
 
 CREATE TABLE IF NOT EXISTS claim_events (
@@ -132,7 +137,13 @@ def _seed(conn):
 
     for c in _load_json("seed_claims.json")["claims"]:
         conn.execute(
-            """INSERT INTO claims VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO claims (
+                   claim_id, policy_no, claim_type, incident_date, reported_at,
+                   garage_id, description, declarations, documents_submitted,
+                   estimate, status, status_updated_at, reminders_sent,
+                   last_reminder_at, approved_amount_inr, created_at,
+                   estimated_payable_inr, payout_breakdown, officer_reason
+               ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 c["claim_id"], c["policy_no"], c["claim_type"],
                 c["incident_date"], c["reported_at"], c["garage_id"],
@@ -143,6 +154,7 @@ def _seed(conn):
                 c["status"], c.get("status_updated_at"),
                 c.get("reminders_sent", 0), c.get("last_reminder_at"),
                 c.get("approved_amount_inr"), c["reported_at"],
+                None, None, None,
             ),
         )
         # Synthesize a readable history for seeded claims (display-only;
@@ -157,6 +169,37 @@ def _seed(conn):
                 "INSERT INTO claim_events (claim_id, at, actor, action, detail, detail_public) VALUES (?,?,?,?,?,?)",
                 (c["claim_id"], c["status_updated_at"], "ops", "STATUS_CHANGED",
                  f"Status set to {c['status']}", f"Moved to {c['status']}"),
+            )
+
+        # Run the Part A payout engine for the estimate view. Seed claims
+        # arrived with their own history, so rejected ones keep payout 0
+        # (an exclusion means nothing is payable — R2 will formalise this
+        # in Level 2's triage); everything else gets the engine's estimate,
+        # which reproduces every seed approved_amount_inr exactly.
+        if c["status"] in ("REJECTED", "REJECT_RECOMMENDED"):
+            conn.execute(
+                "UPDATE claims SET estimated_payable_inr = 0 WHERE claim_id = ?",
+                (c["claim_id"],),
+            )
+        else:
+            policy_row = conn.execute(
+                "SELECT * FROM policies WHERE policy_no = ?", (c["policy_no"],)
+            ).fetchone()
+            placeholders = ", ".join("?" for _ in ("FAST_TRACK_APPROVED", "APPROVED", "SETTLED"))
+            prior = conn.execute(
+                f"""SELECT COUNT(*) FROM claims
+                    WHERE policy_no = ? AND claim_id != ?
+                      AND status IN ({placeholders})
+                      AND incident_date BETWEEN ? AND ?""",
+                (c["policy_no"], c["claim_id"], "FAST_TRACK_APPROVED",
+                 "APPROVED", "SETTLED", policy_row["start_date"], policy_row["end_date"]),
+            ).fetchone()[0]
+            breakdown = compute_payout(
+                dict(policy_row), c["claim_type"], c["incident_date"],
+                c.get("estimate", []), prior)
+            conn.execute(
+                "UPDATE claims SET estimated_payable_inr = ?, payout_breakdown = ? WHERE claim_id = ?",
+                (breakdown["estimated_payable_inr"], json.dumps(breakdown), c["claim_id"]),
             )
     return today
 

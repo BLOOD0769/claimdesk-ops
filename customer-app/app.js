@@ -285,21 +285,28 @@ $("btn-submit").onclick = async () => {
 
   try {
     const resp = await api("/api/claims", { method: "POST", body });
-    showSuccess(resp);
+    // Pull the customer-safe view so the success screen can show the
+    // payout estimate straight away.
+    let detail = null;
+    try { detail = await api(`/api/customer/claims/${encodeURIComponent(resp.claim_id)}`); } catch {}
+    showSuccess(resp, detail);
   } catch (e) {
     toast(e.message);
   }
 };
 
-function showSuccess(resp) {
+function showSuccess(resp, detail) {
   document.querySelector(".card").hidden = true;
   document.querySelector(".steps").hidden = true;
   $("success-card").hidden = false;
   $("success-claim-id").textContent = resp.claim_id;
-  $("success-next").textContent =
+  const payout = detail && detail.estimated_payable_inr != null
+    ? ` Based on what you've told us, your estimated payout is <strong>${fmtINR(detail.estimated_payable_inr)}</strong> — track the claim to see the full breakdown.`
+    : "";
+  $("success-next").innerHTML =
     resp.missing_documents.length
-      ? `Next: send us ${resp.missing_documents.map((d) => DOC_LABELS[d] || d).join(", ")}. Track the claim to see exactly what's pending.`
-      : "Next: our team reviews the claim. You'll see every update on the tracker.";
+      ? `Next: send us ${resp.missing_documents.map((d) => DOC_LABELS[d] || d).join(", ")}.${payout}`
+      : `Next: our team reviews the claim. You'll see every update on the tracker.${payout}`;
   $("btn-track-now").onclick = () => {
     switchTab("track");
     $("track-id").value = resp.claim_id;
@@ -320,10 +327,61 @@ async function renderTrack(id, msg) {
   const el = $("track-result");
   try {
     // The customer app reads ONLY from /api/customer/claims/<id> — the
-    // server's customer-safe view. Notes, ops reasons and internal
-    // policy fields never reach this code.
+    // server's customer-safe view. Notes and internal policy fields
+    // never reach this code.
     const d = await api(`/api/customer/claims/${encodeURIComponent(id)}`);
     const missing = d.missing_documents;
+    const pb = d.payout_breakdown;
+
+    // Payout estimate, in words a customer can act on. Once the claim is
+    // approved or settled we speak of the actual payout, not an estimate.
+    const APPROVED_LIKE = ["FAST_TRACK_APPROVED", "APPROVED", "SETTLED"];
+    let payoutHtml = "";
+    if (d.estimated_payable_inr != null) {
+      const settled = APPROVED_LIKE.includes(d.status) && d.approved_amount_inr != null;
+      const headline = settled
+        ? `Your payout: ${fmtINR(d.approved_amount_inr)}`
+        : `Estimated payout: ${fmtINR(d.estimated_payable_inr)}`;
+      const note = settled
+        ? "This claim is approved and settled for the amount above."
+        : pb?.type === "theft"
+          ? "For theft, the payout is your car's insured value minus the deductible."
+          : pb?.zero_dep_applied
+            ? "No depreciation applies — your policy's zero-depreciation add-on covers it."
+            : "Each line is reduced by depreciation based on its material and your car's age.";
+      const sub = settled ? "" : " This is an estimate to help you plan — the final amount is confirmed after review.";
+      const lineRows = (pb?.lines || []).map((l) => `
+        <tr>
+          <td>${l.item}</td>
+          <td class="num">${fmtINR(l.amount_inr)}</td>
+          <td class="num">${l.depreciation_percent ? "−" + l.depreciation_percent + "%" : "—"}</td>
+          <td class="num">${fmtINR(l.payable_inr)}</td>
+        </tr>`).join("");
+      payoutHtml = `
+        <div class="payout-card">
+          <h4>${headline}</h4>
+          <p class="payout-note">${note}${sub}</p>
+          ${pb && !settled ? `
+          <details>
+            <summary>How we get to that number</summary>
+            <table class="payout-table">
+              <thead><tr><th>Item</th><th class="num">Cost</th><th class="num">Depreciation</th><th class="num">We pay</th></tr></thead>
+              <tbody>${lineRows}</tbody>
+              <tfoot>
+                ${pb.total_depreciation_inr ? `<tr><td colspan="3">Depreciation deducted</td><td class="num">− ${fmtINR(pb.total_depreciation_inr)}</td></tr>` : ""}
+                <tr><td colspan="3">Deductible (you bear this per claim)</td><td class="num">− ${fmtINR(pb.deductible_inr)}</td></tr>
+                <tr class="grand"><td colspan="3">Estimated payout</td><td class="num">${fmtINR(pb.estimated_payable_inr)}</td></tr>
+              </tfoot>
+            </table>
+          </details>` : ""}
+        </div>`;
+    }
+
+    const officerHtml = d.officer_reason ? `
+      <div class="officer-note">
+        <h4>From the claims team</h4>
+        <div>${d.officer_reason}</div>
+      </div>` : "";
 
     el.innerHTML = `
       <div class="card">
@@ -334,6 +392,9 @@ async function renderTrack(id, msg) {
           </div>
           <span class="status-chip st-${d.status}">${d.status.replaceAll("_", " ")}</span>
         </div>
+
+        ${payoutHtml}
+        ${officerHtml}
 
         ${missing.length ? `
           <div class="needed" style="margin-top:16px">

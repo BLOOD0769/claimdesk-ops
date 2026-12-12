@@ -214,6 +214,31 @@ textarea { resize: vertical; }
 }
 .next-steps h4 { margin: 0 0 4px; font-size: 14px; }
 
+/* payout estimate */
+.payout-card {
+  border: 1px solid #cfe0c8; background: var(--green-soft);
+  border-radius: 10px; padding: 12px 14px; margin: 14px 0 10px;
+}
+.payout-card h4 { margin: 0 0 4px; font-size: 15.5px; color: var(--green); }
+.payout-note { font-size: 12.5px; color: var(--ink-soft); margin: 0 0 6px; }
+.payout-card summary { font-size: 13px; color: var(--primary); cursor: pointer; }
+.payout-table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+.payout-table th { text-align: left; font-size: 11px; text-transform: uppercase;
+  letter-spacing: .04em; color: var(--ink-soft); border-bottom: 1px solid #cfe0c8;
+  padding: 5px 6px; }
+.payout-table td { padding: 5px 6px; border-bottom: 1px solid #e2efe0; }
+.payout-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.payout-table tr.grand td { font-weight: 700; border-bottom: none; }
+.payout-card details { margin-top: 4px; }
+
+/* officer reason */
+.officer-note {
+  border-left: 4px solid var(--primary); background: #eef2fd;
+  border-radius: 0 10px 10px 0; padding: 10px 14px; margin: 10px 0;
+}
+.officer-note h4 { margin: 0 0 3px; font-size: 13px; }
+.officer-note div { font-size: 14.5px; }
+
 /* timeline */
 .timeline { list-style: none; margin: 10px 0 0; padding: 0; }
 .tl-item { position: relative; padding: 0 0 18px 26px; }
