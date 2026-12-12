@@ -1,0 +1,183 @@
+"""SQLite persistence for ClaimDesk.
+
+One database file (claimdesk.db) behind the backend on :8000 -- both apps
+read and write through it, so data survives restarts and a reset puts it
+back to exactly the seed data.
+"""
+import json
+import re
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+DB_PATH = ROOT / "claimdesk.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS policies (
+    policy_no                TEXT PRIMARY KEY,
+    holder_first_name        TEXT NOT NULL,
+    city                     TEXT NOT NULL,
+    make_model               TEXT NOT NULL,
+    reg_no                   TEXT NOT NULL,
+    first_registration_date  TEXT NOT NULL,
+    idv_inr                  INTEGER NOT NULL,
+    start_date               TEXT NOT NULL,
+    end_date                 TEXT NOT NULL,
+    zero_dep_addon           INTEGER NOT NULL DEFAULT 0,
+    ncb_percent              INTEGER NOT NULL DEFAULT 0,
+    base_od_premium_inr      INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS garages (
+    garage_id  TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    city       TEXT NOT NULL,
+    network    INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS claims (
+    claim_id            TEXT PRIMARY KEY,
+    policy_no           TEXT NOT NULL REFERENCES policies(policy_no),
+    claim_type          TEXT NOT NULL,
+    incident_date       TEXT NOT NULL,
+    reported_at         TEXT NOT NULL,
+    garage_id           TEXT NOT NULL REFERENCES garages(garage_id),
+    description         TEXT NOT NULL DEFAULT '',
+    declarations        TEXT NOT NULL DEFAULT '{}',
+    documents_submitted TEXT NOT NULL DEFAULT '[]',
+    estimate            TEXT NOT NULL DEFAULT '[]',
+    status              TEXT NOT NULL,
+    status_updated_at   TEXT,
+    reminders_sent      INTEGER NOT NULL DEFAULT 0,
+    last_reminder_at    TEXT,
+    approved_amount_inr INTEGER,
+    created_at          TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS claim_events (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_id  TEXT NOT NULL REFERENCES claims(claim_id),
+    at        TEXT NOT NULL,
+    actor     TEXT NOT NULL,            -- customer | ops | engine | sla | agent
+    action    TEXT NOT NULL,            -- FILED | STATUS_CHANGED | NOTE_ADDED | DOCS_ADDED ...
+    detail    TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS notes (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_id TEXT NOT NULL REFERENCES claims(claim_id),
+    at       TEXT NOT NULL,
+    author   TEXT NOT NULL,
+    text     TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+    id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    claim_id TEXT NOT NULL REFERENCES claims(claim_id),
+    at       TEXT NOT NULL,
+    to_role  TEXT NOT NULL,             -- customer | ops_lead
+    template TEXT NOT NULL,             -- ACK | DOCS_MISSING | APPROVED | ...
+    payload  TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_events_claim ON claim_events(claim_id, id);
+CREATE INDEX IF NOT EXISTS idx_notes_claim  ON notes(claim_id, id);
+"""
+
+
+@contextmanager
+def connect():
+    """One connection per operation; WAL keeps concurrent reads happy."""
+    conn = sqlite3.connect(DB_PATH, timeout=10)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _load_json(name):
+    with open(DATA_DIR / name, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _seed(conn):
+    """Load the kit's seed data. The claims table must end up exactly as
+    seed_claims.json describes it -- same ids, statuses and fields."""
+    today = _load_json("policies.json")["today"]
+
+    for p in _load_json("policies.json")["policies"]:
+        conn.execute(
+            """INSERT INTO policies VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                p["policy_no"], p["holder_first_name"], p["city"],
+                p["vehicle"]["make_model"], p["vehicle"]["reg_no"],
+                p["vehicle"]["first_registration_date"], p["idv_inr"],
+                p["start_date"], p["end_date"],
+                1 if p["zero_dep_addon"] else 0,
+                p["ncb_percent"], p["base_od_premium_inr"],
+            ),
+        )
+
+    for g in _load_json("garages.json")["garages"]:
+        conn.execute(
+            "INSERT INTO garages VALUES (?,?,?,?)",
+            (g["garage_id"], g["name"], g["city"], 1 if g["network"] else 0),
+        )
+
+    for c in _load_json("seed_claims.json")["claims"]:
+        conn.execute(
+            """INSERT INTO claims VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                c["claim_id"], c["policy_no"], c["claim_type"],
+                c["incident_date"], c["reported_at"], c["garage_id"],
+                c.get("description", ""),
+                json.dumps(c.get("declarations", {})),
+                json.dumps(c.get("documents_submitted", [])),
+                json.dumps(c.get("estimate", [])),
+                c["status"], c.get("status_updated_at"),
+                c.get("reminders_sent", 0), c.get("last_reminder_at"),
+                c.get("approved_amount_inr"), c["reported_at"],
+            ),
+        )
+        # Synthesize a readable history for seeded claims (display-only;
+        # the claims table itself stays exactly the seed data).
+        conn.execute(
+            "INSERT INTO claim_events (claim_id, at, actor, action, detail) VALUES (?,?,?,?,?)",
+            (c["claim_id"], c["reported_at"], "customer", "FILED", "Claim filed"),
+        )
+        if c.get("status_updated_at"):
+            conn.execute(
+                "INSERT INTO claim_events (claim_id, at, actor, action, detail) VALUES (?,?,?,?,?)",
+                (c["claim_id"], c["status_updated_at"], "ops", "STATUS_CHANGED",
+                 f"Status set to {c['status']}"),
+            )
+    return today
+
+
+def init_db(force=False):
+    """Create + seed the database. force=True drops everything first,
+    which is exactly what POST /api/admin/reset must do."""
+    with connect() as conn:
+        if force:
+            for table in ("notifications", "notes", "claim_events", "claims",
+                          "garages", "policies"):
+                conn.execute(f"DROP TABLE IF EXISTS {table}")
+        conn.executescript(SCHEMA)
+        empty = conn.execute("SELECT COUNT(*) FROM claims").fetchone()[0] == 0
+        if empty:
+            _seed(conn)
+
+
+def next_claim_id(conn):
+    """Continue the seed sequence: CL-0117, CL-0118, ..."""
+    rows = conn.execute("SELECT claim_id FROM claims").fetchall()
+    highest = 100
+    for r in rows:
+        m = re.fullmatch(r"CL-(\d+)", r["claim_id"])
+        if m:
+            highest = max(highest, int(m.group(1)))
+    return f"CL-{highest + 1:04d}"

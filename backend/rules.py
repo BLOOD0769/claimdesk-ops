@@ -1,0 +1,68 @@
+"""Shared claims vocabulary for ClaimDesk.
+
+One source of truth for statuses, claim types and the B1 document matrix.
+Level 1 uses it for validation and for "what's needed from you" in the
+customer app. Level 2's engine will build directly on top of this file.
+"""
+
+# Canonical claim statuses. New claims enter as SUBMITTED in Level 1:
+# triage is manual for now -- Level 2's rules engine (R1-R8) sets these
+# automatically the moment a claim is filed.
+STATUSES = [
+    "SUBMITTED",
+    "DOCS_PENDING",
+    "MANUAL_REVIEW",
+    "SENIOR_REVIEW",
+    "CUSTOMER_CONFIRMATION_PENDING",
+    "FAST_TRACK_APPROVED",
+    "APPROVED",
+    "REJECT_RECOMMENDED",
+    "REJECTED",
+    "SETTLED",
+    "AUTO_CLOSED",
+]
+
+# Statuses where the money is effectively confirmed (used by Level 2's
+# zero-dep 2-claim limit; kept here so both levels share one definition).
+APPROVED_LIKE = ("FAST_TRACK_APPROVED", "APPROVED", "SETTLED")
+
+CLAIM_TYPES = ["accident", "theft", "flood", "glass"]
+
+PART_TYPES = [
+    "plastic",
+    "rubber",
+    "fibreglass",
+    "glass",
+    "paint",
+    "labour",
+    "metal",
+    "total",  # theft / total-loss lines
+]
+
+CAUSES = [
+    "collision",
+    "fire",
+    "flood",
+    "glass",
+    "mechanical_breakdown",
+    "wear_and_tear",
+    "other",
+]
+
+# B1: documents required by claim type (order matters for display).
+REQUIRED_DOCS = {
+    "accident": ["RC", "DRIVING_LICENCE", "REPAIR_ESTIMATE", "PHOTOS"],
+    "theft": ["RC", "DRIVING_LICENCE", "FIR", "BOTH_KEYS"],
+    "flood": ["RC", "PHOTOS", "REPAIR_ESTIMATE"],
+    "glass": ["RC", "PHOTOS", "REPAIR_ESTIMATE"],
+}
+
+# Every document code a customer can submit.
+DOC_CODES = ["RC", "DRIVING_LICENCE", "REPAIR_ESTIMATE", "PHOTOS", "FIR", "BOTH_KEYS"]
+
+
+def missing_documents(claim_type, submitted):
+    """Which required documents are missing, in the playbook's order."""
+    required = REQUIRED_DOCS.get(claim_type, [])
+    have = set(submitted or [])
+    return [doc for doc in required if doc not in have]

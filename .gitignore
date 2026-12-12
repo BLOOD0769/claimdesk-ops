@@ -1,0 +1,5 @@
+# local state -- recreated from data/ on first run
+claimdesk.db*
+__pycache__/
+*.pyc
+.DS_Store

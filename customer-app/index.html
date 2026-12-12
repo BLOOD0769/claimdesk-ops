@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClaimDesk — file & track your car claim</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark">CD</span>
+      <div>
+        <div class="brand-name">ClaimDesk</div>
+        <div class="brand-sub">Car insurance claims</div>
+      </div>
+    </div>
+    <nav class="tabs">
+      <button class="tab active" id="tab-file" type="button">File a claim</button>
+      <button class="tab" id="tab-track" type="button">Track a claim</button>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <!-- ============================== FILE ============================== -->
+  <section id="view-file">
+
+    <div class="hero">
+      <h1>Sorry about the dents. Let's get you sorted.</h1>
+      <p>Four quick steps, about two minutes. We'll tell you straight away what we need from you and what happens next.</p>
+    </div>
+
+    <ol class="steps" id="steps-indicator">
+      <li class="step active" data-step="1"><span>1</span> Your policy</li>
+      <li class="step" data-step="2"><span>2</span> What happened</li>
+      <li class="step" data-step="3"><span>3</span> Garage</li>
+      <li class="step" data-step="4"><span>4</span> Docs &amp; estimate</li>
+    </ol>
+
+    <div class="card">
+      <!-- Step 1: policy -->
+      <div class="wizard-pane" id="pane-1">
+        <h2>Which policy is the claim on?</h2>
+        <p class="hint">Both are printed on your policy document.</p>
+        <label class="field">
+          <span>Policy number</span>
+          <input id="f-policy-no" type="text" placeholder="e.g. MP-1006" autocomplete="off">
+        </label>
+        <label class="field">
+          <span>Vehicle registration number</span>
+          <input id="f-reg-no" type="text" placeholder="e.g. KA-03-LM-4321" autocomplete="off">
+        </label>
+        <button class="btn btn-secondary" id="btn-check-policy" type="button">Check my policy</button>
+        <div id="policy-card" class="confirm-card" hidden></div>
+      </div>
+
+      <!-- Step 2: incident -->
+      <div class="wizard-pane" id="pane-2" hidden>
+        <h2>What happened?</h2>
+        <p class="hint">Plain words are perfect. This helps us route your claim to the right team.</p>
+
+        <div class="type-grid" id="type-grid">
+          <button type="button" class="type-card" data-type="accident">
+            <strong>Accident</strong><span>Collision or damage while driving or parked</span>
+          </button>
+          <button type="button" class="type-card" data-type="theft">
+            <strong>Theft</strong><span>The car was stolen</span>
+          </button>
+          <button type="button" class="type-card" data-type="flood">
+            <strong>Flood</strong><span>Water damage from flooding or storms</span>
+          </button>
+          <button type="button" class="type-card" data-type="glass">
+            <strong>Glass</strong><span>Windscreen or window damage only</span>
+          </button>
+        </div>
+
+        <label class="field">
+          <span>Date of the incident</span>
+          <input id="f-incident-date" type="date">
+        </label>
+        <label class="field">
+          <span>What happened, in your own words</span>
+          <textarea id="f-description" rows="3" placeholder="e.g. Reversed into a pole in a mall parking lot; the rear bumper cracked."></textarea>
+        </label>
+        <label class="field">
+          <span>Main cause</span>
+          <select id="f-cause">
+            <option value="collision">Collision / impact</option>
+            <option value="fire">Fire</option>
+            <option value="flood">Flood / water</option>
+            <option value="glass">Glass damage</option>
+            <option value="mechanical_breakdown">Mechanical or electrical breakdown</option>
+            <option value="wear_and_tear">Wear and tear</option>
+            <option value="other">Something else</option>
+          </select>
+        </label>
+
+        <fieldset class="decl">
+          <legend>A few honest declarations</legend>
+          <label class="check"><input type="checkbox" id="f-licence" checked> The driver had a valid driving licence</label>
+          <label class="check"><input type="checkbox" id="f-no-alcohol" checked> No alcohol or drugs were involved</label>
+          <label class="check"><input type="checkbox" id="f-not-commercial" checked> The car wasn't being used commercially (like a taxi)</label>
+        </fieldset>
+      </div>
+
+      <!-- Step 3: garage -->
+      <div class="wizard-pane" id="pane-3" hidden>
+        <h2>Where will the car be repaired?</h2>
+        <p class="hint"><span class="chip chip-network">Cashless</span> network garages settle bills with us directly. At other garages you pay first and we reimburse you.</p>
+        <label class="field">
+          <span>Filter by city</span>
+          <input id="garage-city-filter" type="text" placeholder="All cities" autocomplete="off">
+        </label>
+        <div id="garage-list" class="garage-list"><p class="empty">Loading garages…</p></div>
+      </div>
+
+      <!-- Step 4: docs + estimate -->
+      <div class="wizard-pane" id="pane-4" hidden>
+        <h2>Documents &amp; repair estimate</h2>
+        <p class="hint">Tick what you have. Whatever you're missing, we'll list it on your claim so you know exactly what to send.</p>
+        <div id="docs-checklist" class="docs-checklist"></div>
+
+        <h3>Repair estimate</h3>
+        <label class="check"><input type="checkbox" id="f-garage-estimate"> My garage will send the estimate later</label>
+        <div id="estimate-lines"></div>
+        <button class="btn btn-ghost" id="btn-add-line" type="button">+ Add a repair line</button>
+      </div>
+
+      <div class="wizard-nav">
+        <button class="btn" id="btn-back" type="button" disabled>Back</button>
+        <button class="btn btn-primary" id="btn-next" type="button">Next</button>
+        <button class="btn btn-primary" id="btn-submit" type="button" hidden>File my claim</button>
+      </div>
+    </div>
+
+    <!-- success screen -->
+    <div class="card success" id="success-card" hidden>
+      <div class="success-icon">✓</div>
+      <h2>Your claim is filed.</h2>
+      <p>Keep this claim ID handy — it's how you track everything:</p>
+      <div class="claim-id-big" id="success-claim-id"></div>
+      <p id="success-next" class="hint"></p>
+      <button class="btn btn-primary" id="btn-track-now" type="button">Track this claim</button>
+    </div>
+  </section>
+
+  <!-- ============================== TRACK ============================== -->
+  <section id="view-track" hidden>
+    <div class="hero">
+      <h1>Where does my claim stand?</h1>
+      <p>Enter the claim ID from your confirmation (it looks like CL-0117).</p>
+    </div>
+
+    <div class="card">
+      <form class="track-form" id="track-form">
+        <input id="track-id" type="text" placeholder="CL-0117" autocomplete="off">
+        <button class="btn btn-primary" type="submit">Track</button>
+      </form>
+    </div>
+
+    <div id="track-result"></div>
+  </section>
+
+</main>
+
+<footer class="foot">ClaimDesk · synthetic demo data · everything here is a friendly human away if you're stuck</footer>
+
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

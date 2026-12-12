@@ -1,0 +1,135 @@
+# ClaimDesk 🚗
+
+The claims experience for car insurance — from first click to automation. Two separate apps (customer + ops) on one shared backend and database.
+
+## Run it (2 commands)
+
+```bash
+pip install -r requirements.txt
+python run.py
+```
+
+That's it. All three services start:
+
+| Part | What it is | Runs on |
+|---|---|---|
+| Customer app | Policyholder files & tracks a claim | http://localhost:3000 |
+| Ops app | Claims team works the queue | http://localhost:3001 |
+| Backend API + DB | Flask + SQLite, both apps and the judges' `check_practice.py` | http://localhost:8000 |
+
+The database file (`claimdesk.db`) is created and seeded from `data/seed_claims.json` on first run. Data survives restarts; `POST /api/admin/reset` puts it back to exactly the seed data.
+
+> Try it: file a claim as **Neha** — policy `MP-1006`, registration `KA-03-LM-4321` — then watch it appear in the ops queue, change its status there, and see the update on the customer's tracker.
+
+## Architecture
+
+```mermaid
+graph LR
+    subgraph Apps
+        C[Customer app<br/>:3000<br/>static HTML/JS]
+        O[Ops app<br/>:3001<br/>static HTML/JS]
+    end
+    subgraph Backend
+        A[Flask API<br/>:8000]
+        D[(SQLite<br/>claimdesk.db)]
+        E[Rules vocabulary<br/>rules.py — L2 engine lands here]
+    end
+    J[Judges' check_practice.py] --> A
+    C -- JSON/HTTP --> A
+    O -- JSON/HTTP --> A
+    A --> D
+    A -.-> E
+```
+
+- **Two apps, not one.** Each runs on its own port; both talk to the same backend on `:8000`. No customer/ops toggle.
+- **One database.** SQLite via Python's stdlib `sqlite3`, WAL mode, file-backed — restart-safe, reset-able.
+- **One append-only `claim_events` table** powers both the customer timeline and the ops audit trail, so the two views can never disagree.
+
+## API documentation
+
+Base URL: `http://localhost:8000`
+
+### Contract endpoints (used by `check_practice.py`)
+
+#### `POST /api/admin/reset`
+Resets the database to exactly the seed data (13 claims from `seed_claims.json`).
+- **Request body:** `{}`
+- **Response:** `{"ok": true}`
+- **Example:** `curl -X POST http://localhost:8000/api/admin/reset`
+
+#### `POST /api/claims`
+Files a new claim. Body is one claim object, same shape as `data/practice_claims.json`.
+- **Request body:**
+```json
+{
+  "claim_id": "PC-1",
+  "policy_no": "MP-1006",
+  "claim_type": "accident",
+  "incident_date": "2026-12-01",
+  "reported_at": "2026-12-01T20:00:00",
+  "garage_id": "G-01",
+  "description": "Reversed into a pole; rear bumper cracked.",
+  "declarations": {
+    "driver_had_valid_licence": true,
+    "alcohol_involved": false,
+    "commercial_use": false,
+    "cause": "collision"
+  },
+  "documents_submitted": ["RC", "DRIVING_LICENCE", "REPAIR_ESTIMATE", "PHOTOS"],
+  "estimate": [
+    {"item": "Rear bumper", "part_type": "plastic", "amount_inr": 7000},
+    {"item": "Paint", "part_type": "paint", "amount_inr": 3000},
+    {"item": "Labour", "part_type": "labour", "amount_inr": 2000}
+  ]
+}
+```
+`claim_id` is optional (server continues the seed sequence: CL-0117, CL-0118, …). `reported_at` defaults to now. Validation errors return `400` with `{"error": {"code", "message"}}`; unknown policy/garage → `404`; duplicate claim id → `409`.
+- **Response (Level 1 shape — Level 2 fills in status/flags/payout automatically):**
+```json
+{
+  "claim_id": "PC-1",
+  "status": "SUBMITTED",
+  "flags": [],
+  "estimated_payable_inr": 0,
+  "missing_documents": [],
+  "notifications": ["ACK"]
+}
+```
+
+#### `POST /api/admin/run-sla`
+Runs the SLA job as of a given `now` (Level 1: shape only; the S1–S3 rules land with Level 2).
+- **Request body:** `{"now": "2026-12-12T18:00:00"}`
+- **Response:** `{"actions": [{"claim_id": "CL-0111", "action": "REMINDER_SENT"}]}`
+
+### App endpoints
+
+| Method & path | What it does |
+|---|---|
+| `GET /api/health` | Liveness + claim count. |
+| `GET /api/meta` | Statuses, claim types, part types, causes, doc codes, required-document matrix. |
+| `GET /api/policies?policy_no=MP-1006&reg_no=KA-03-LM-4321` | Identify a policy for filing (both fields must match). |
+| `GET /api/garages` | All garages with their `network` (cashless) flag. |
+| `GET /api/claims?status=&type=&q=&sort=` | Queue. Filters: status, type, free-text `q` (claim id / policy / holder / reg no). Sorts: `newest` (default), `oldest`, `waiting` (longest-waiting first), `updated`. |
+| `GET /api/claims/<claim_id>` | Full detail: claim + policy + vehicle + garage + required/missing docs + estimate total + events + notes. |
+| `GET /api/claims/<claim_id>/timeline` | Customer-facing status + event list. |
+| `PATCH /api/claims/<claim_id>` | Ops status change. Body: `{"status": "APPROVED", "reason": "optional", "actor": "ops"}`. Records an audit event and `status_updated_at`. |
+| `POST /api/claims/<claim_id>/notes` | Ops internal note. Body: `{"text": "...", "author": "Ops team"}`. Audit-logged. |
+| `POST /api/claims/<claim_id>/documents` | Customer adds documents. Body: `{"documents": ["FIR"]}`. Returns the new missing list. |
+
+All timestamps are IST with no timezone suffix.
+
+## Level 3 option chosen
+
+**3B — Ops reviewer copilot** (planned; started only after PO go-ahead). It will investigate MANUAL_REVIEW / SENIOR_REVIEW claims through read-only tools built on this API, recommend a decision with clause references, and draft the customer message — a human always approves, edits or rejects. Every tool call will be visible in the claim's audit trail.
+
+## What's done, what isn't
+
+- [x] Level 1 — both apps + backend on their own ports; file → queue → act → track loop verified end-to-end; data survives restart; reset restores seed; this README runs it in 2 commands.
+- [ ] Level 2 — triage engine, payout calculator, notifications and SLA job (`python check_practice.py http://localhost:8000` → target 7/7). The contract endpoints and shared rules vocabulary (`backend/rules.py`) are already in place.
+- [ ] Level 3 — awaiting PO go-ahead.
+
+## Design notes (the "why" behind the code)
+
+- **`backend/rules.py` is the single source of truth** for statuses, claim types and the B1 document matrix — both apps read it via `/api/meta`, and Level 2's engine will import the same constants instead of redefining them.
+- **New claims enter as `SUBMITTED` in Level 1** on purpose: manual triage is the "before" world. Level 2 replaces that with the R1–R8 engine at filing time.
+- **Note text never reaches the customer timeline** — the event shows "Update from the claims team", the content stays internal.

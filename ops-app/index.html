@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClaimDesk Ops — claims queue</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <span class="brand-mark">CD</span>
+      <div>
+        <div class="brand-name">ClaimDesk <span class="ops-tag">Ops</span></div>
+        <div class="brand-sub" id="queue-count">Loading queue…</div>
+      </div>
+    </div>
+    <button class="btn btn-refresh" id="btn-refresh" type="button" title="Reload the queue">↻ Refresh</button>
+  </div>
+</header>
+
+<section class="filters">
+  <div class="filters-inner">
+    <input id="f-q" type="search" placeholder="Search claim ID, policy, holder or reg no…" autocomplete="off">
+    <select id="f-status">
+      <option value="">All statuses</option>
+    </select>
+    <select id="f-type">
+      <option value="">All types</option>
+      <option value="accident">accident</option>
+      <option value="theft">theft</option>
+      <option value="flood">flood</option>
+      <option value="glass">glass</option>
+    </select>
+    <select id="f-sort">
+      <option value="newest">Newest first</option>
+      <option value="waiting">Longest waiting</option>
+      <option value="updated">Recently updated</option>
+      <option value="oldest">Oldest first</option>
+    </select>
+    <button class="btn" id="btn-clear" type="button" hidden>Clear filters</button>
+  </div>
+</section>
+
+<main class="layout">
+  <div id="queue" class="queue"></div>
+</main>
+
+<!-- detail drawer -->
+<div class="drawer-backdrop" id="backdrop" hidden></div>
+<aside class="drawer" id="drawer" hidden>
+  <div class="drawer-head">
+    <div>
+      <div class="drawer-title" id="d-title">Claim</div>
+      <div class="drawer-sub" id="d-sub"></div>
+    </div>
+    <button class="btn" id="btn-close" type="button">Close</button>
+  </div>
+  <div class="drawer-body" id="d-body"><p class="empty">Loading…</p></div>
+</aside>
+
+<div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
