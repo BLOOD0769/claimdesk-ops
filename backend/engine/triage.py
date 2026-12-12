@@ -56,7 +56,15 @@ def ncb_stake_inr(policy):
 
 def triage(policy, incident_date, declarations, claim_type, missing_documents,
            flags, estimated_payable_inr, garage_network):
-    """R1 -> R8, first match wins. Returns (status, extra_flags, reason)."""
+    """R1 -> R8, first match wins. Returns (status, extra_flags, reason).
+
+    estimated_payable_inr=None means the customer filed NO prices (the
+    wizard no longer asks for them — the workshop prices the repair).
+    An unpriced claim must never be auto-approved (R7 at Rs 0) nor hit
+    the NCB advisory (R6 against a Rs 0 payout): it goes to MANUAL_REVIEW
+    so the officer involves a garage. Callers that do pass a number get
+    exactly the old behaviour."""
+    unpriced = estimated_payable_inr is None
     payable = estimated_payable_inr or 0
     rupees = f"Rs {payable:,}"
 
@@ -91,17 +99,21 @@ def triage(policy, incident_date, declarations, claim_type, missing_documents,
 
     # R6 — the customer should decide: claiming costs more NCB than it pays.
     stake = ncb_stake_inr(policy)
-    if stake > 0 and payable < stake:
+    if not unpriced and stake > 0 and payable < stake:
         return ("CUSTOMER_CONFIRMATION_PENDING", ["NCB_ADVISORY"],
                 f"R6: payout {rupees} is less than the no-claim bonus at stake "
                 f"(Rs {stake:,}) -> customer decides")
 
     # R7 — small claim at a cashless network garage: approve automatically.
-    if payable <= FAST_TRACK_LIMIT_INR and garage_network:
+    if not unpriced and payable <= FAST_TRACK_LIMIT_INR and garage_network:
         return ("FAST_TRACK_APPROVED", [],
                 f"R7: payout {rupees} <= Rs {FAST_TRACK_LIMIT_INR:,} at a "
                 f"network garage -> fast track")
 
     # R8 — everything else needs a human.
+    if unpriced:
+        return ("MANUAL_REVIEW", [],
+                "R8: no repair prices on the claim yet -> manual review; "
+                "send it to a workshop for a verified estimate")
     return ("MANUAL_REVIEW", [],
             f"R8: payout {rupees} above the fast-track limit -> manual review")

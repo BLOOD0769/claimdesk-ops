@@ -55,23 +55,11 @@ def _norm_draft(raw):
     docs = draft.get("documents_submitted")
     draft["documents_submitted"] = [d for d in docs if d in rules.DOC_CODES] \
         if isinstance(docs, list) else []
-    est = draft.get("estimate")
-    lines = []
-    if isinstance(est, list):
-        for line in est:
-            if not isinstance(line, dict) or not str(line.get("item") or "").strip():
-                continue
-            try:
-                amount = round(float(line.get("amount_inr")), 2)
-            except (TypeError, ValueError):
-                continue
-            if amount < 0:
-                continue
-            part = line.get("part_type")
-            lines.append({"item": str(line["item"]).strip()[:80],
-                          "part_type": part if part in rules.PART_TYPES else "plastic",
-                          "amount_inr": amount})
-    draft["estimate"] = lines
+    # Customers describe, the workshop prices (instructor's flow): the
+    # assistant never files prices, even if the customer quotes numbers.
+    # A chat-filed claim stays unpriced so triage routes it to a human,
+    # who sends it to a garage for the verified estimate.
+    draft["estimate"] = []
     return draft
 
 
@@ -163,7 +151,10 @@ Vocabulary you must use exactly:
   driver_had_valid_licence, alcohol_involved, commercial_use
 - documents_submitted codes: RC, DRIVING_LICENCE, REPAIR_ESTIMATE, PHOTOS, FIR, BOTH_KEYS
   (mark a document ONLY if the customer says they have/can send it)
-- estimate lines: {{"item": "...", "part_type": "plastic|rubber|fibreglass|glass|paint|labour|metal|total", "amount_inr": number}}
+- NEVER collect repair prices or estimate amounts — customers describe
+  what happened, the workshop prices the repair later. If the customer
+  mentions costs, acknowledge warmly but leave estimate empty and keep
+  the numbers out of every structured field.
 - incident_date: ISO yyyy-mm-dd — resolve "yesterday / last night / on the 5th" against TODAY
 - policy_no: UPPERCASE, only when the customer states it
 - garage_id: use the WORKSHOP LIST above when the customer names one

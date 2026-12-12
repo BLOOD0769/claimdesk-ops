@@ -181,9 +181,13 @@ def process_new_claim(conn, claim, policy, garage_network):
 
     missing = rules.missing_documents(
         claim["claim_type"], json.loads(claim["documents_submitted"]))
+    # An empty customer estimate means "unpriced": triage must not
+    # auto-approve at Rs 0 (the workshop prices this claim).
+    est_lines = json.loads(claim["estimate"])
     status, extra_flags, reason = triage(
         dict(policy), claim["incident_date"], json.loads(claim["declarations"]),
-        claim["claim_type"], missing, flags, payable, garage_network)
+        claim["claim_type"], missing, flags,
+        payable if est_lines else None, garage_network)
     all_flags = flags + [f for f in extra_flags if f not in flags]
 
     # R1/R2 outcomes pay nothing (payout 0), even though the Part A math

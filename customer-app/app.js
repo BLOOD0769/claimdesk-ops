@@ -39,7 +39,6 @@ const state = {
   claimType: null,
   garageId: null,
   docs: new Set(),
-  estimateLines: [],
   meta: null,
 };
 
@@ -232,7 +231,7 @@ async function renderGarages() {
   });
 }
 
-/* ---------------- step 4: docs + estimate ---------------- */
+/* ---------------- step 4: docs + photos ---------------- */
 
 function renderDocsChecklist() {
   const required = state.meta.required_documents[state.claimType] || [];
@@ -244,41 +243,6 @@ function renderDocsChecklist() {
   $("docs-checklist").querySelectorAll("input").forEach((cb) => {
     cb.onchange = () => {
       if (cb.checked) state.docs.add(cb.dataset.doc); else state.docs.delete(cb.dataset.doc);
-    };
-  });
-  renderEstimateLines();
-}
-
-$("btn-add-line").onclick = () => {
-  state.estimateLines.push({ item: "", part_type: "plastic", amount_inr: "" });
-  renderEstimateLines();
-};
-
-function renderEstimateLines() {
-  const wrap = $("estimate-lines");
-  if (!state.estimateLines.length) {
-    wrap.innerHTML = `<p class="hint" style="margin-top:8px">No lines yet — add what the garage quoted, or tick "my garage will send the estimate later".</p>`;
-    return;
-  }
-  wrap.innerHTML = state.estimateLines.map((line, i) => `
-    <div class="est-line">
-      <input type="text" placeholder="e.g. Rear bumper" data-i="${i}" data-k="item" value="${esc(line.item)}">
-      <select data-i="${i}" data-k="part_type">
-        ${state.meta.part_types.map((pt) => `<option value="${pt}" ${pt === line.part_type ? "selected" : ""}>${pt}</option>`).join("")}
-      </select>
-      <input type="number" min="0" placeholder="₹ amount" data-i="${i}" data-k="amount_inr" value="${esc(line.amount_inr)}">
-      <button class="est-remove" type="button" data-i="${i}" title="Remove line">×</button>
-    </div>`).join("");
-  wrap.querySelectorAll("input, select").forEach((el) => {
-    el.oninput = () => {
-      state.estimateLines[+el.dataset.i][el.dataset.k] =
-        el.dataset.k === "amount_inr" ? el.value : el.value;
-    };
-  });
-  wrap.querySelectorAll(".est-remove").forEach((btn) => {
-    btn.onclick = () => {
-      state.estimateLines.splice(+btn.dataset.i, 1);
-      renderEstimateLines();
     };
   });
 }
@@ -368,20 +332,9 @@ function resetDocPhotos() {
 /* ---------------- submit ---------------- */
 
 $("btn-submit").onclick = async () => {
-  // Lines are always submitted when typed — even if "my garage will send
-  // the estimate later" is ticked. They are the customer's own numbers:
-  // the workshop's form prefills from them, and throwing them away forced
-  // the garage to retype every part name. The checkbox only means "I have
-  // no estimate at all" (it satisfies the submit requirement when the
-  // line list is empty).
-  const garageEstimate = $("f-garage-estimate").checked;
-  const lines = state.estimateLines.filter(
-    (l) => l.item.trim() && l.part_type && Number(l.amount_inr) > 0
-  );
-  if (!lines.length && !garageEstimate) {
-    toast("Add at least one repair line, or tick that the garage will send the estimate.");
-    return;
-  }
+  // No prices here — the customer describes, the WORKSHOP prices the
+  // repair (instructor's flow): file with an empty estimate and the
+  // engine routes the claim to manual review for a garage estimate.
 
   const body = {
     policy_no: state.policy.policy_no,
@@ -401,11 +354,9 @@ $("btn-submit").onclick = async () => {
       cause: $("f-cause").value,
     },
     documents_submitted: [...state.docs],
-    estimate: lines.map((l) => ({
-      item: l.item.trim(),
-      part_type: l.part_type,
-      amount_inr: Number(l.amount_inr),
-    })),
+    // The customer never prices repairs — the workshop's verified
+    // estimate does. Empty here; triage routes it to a human.
+    estimate: [],
   };
 
   try {
@@ -459,7 +410,10 @@ function showSuccess(resp, detail, photoNote = "", docNote = "") {
   document.querySelector(".steps").hidden = true;
   $("success-card").hidden = false;
   $("success-claim-id").textContent = resp.claim_id;
-  const payout = detail && detail.estimated_payable_inr != null
+  // Customers don't price repairs — if nothing has been priced yet (no
+  // workshop estimate), speak about the estimate flow instead of a ₹0 payout.
+  const priced = (detail?.payout_breakdown?.gross_estimate_inr || 0) > 0;
+  const payout = priced && detail && detail.estimated_payable_inr != null
     ? ` Your estimated payout is <strong>${fmtINR(detail.estimated_payable_inr)}</strong> — the track view shows exactly how we got there.`
     : "";
   // The engine has already triaged the claim by now, so speak the
@@ -471,6 +425,8 @@ function showSuccess(resp, detail, photoNote = "", docNote = "") {
     next = `Next: send us ${resp.missing_documents.map((d) => DOC_LABELS[d] || d).join(", ")}.${payout}`;
   } else if (resp.status === "CUSTOMER_CONFIRMATION_PENDING") {
     next = `Before we go ahead, one decision is yours: the payout is smaller than the No-Claim Bonus you'd lose at renewal.${payout}`;
+  } else if (!priced) {
+    next = `Nothing to pay or quote right now — your workshop will send us a <strong>verified repair estimate</strong>, and you'll see the final payout on the tracker as soon as it's priced.`;
   } else {
     next = `Next: our team reviews the claim. You'll see every update on the tracker.${payout}`;
   }
@@ -517,8 +473,13 @@ async function renderTrack(id, policyNo) {
     // Payout estimate, in words a customer can act on. Once the claim is
     // approved or settled we speak of the actual payout, not an estimate.
     const APPROVED_LIKE = ["FAST_TRACK_APPROVED", "APPROVED", "SETTLED"];
+    // Customers don't price repairs (the workshop's estimate does), so a
+    // claim with no prices yet shows a "workshop will price it" card —
+    // never a Rs 0 payout table.
+    const priced = (pb?.gross_estimate_inr || 0) > 0
+      || (d.approved_amount_inr != null && d.approved_amount_inr > 0);
     let payoutHtml = "";
-    if (d.estimated_payable_inr != null) {
+    if (d.estimated_payable_inr != null && priced) {
       const settled = APPROVED_LIKE.includes(d.status) && d.approved_amount_inr != null;
       const headline = settled
         ? `Your payout: ${fmtINR(d.approved_amount_inr)}`
@@ -558,6 +519,14 @@ async function renderTrack(id, policyNo) {
               </tfoot>
             </table>
           </details>` : ""}
+        </div>`;
+    } else if (d.estimated_payable_inr != null && !priced) {
+      // Unpriced: nothing has been quoted yet, so say where the number
+      // will come from instead of showing an empty Rs 0 breakdown.
+      payoutHtml = `
+        <div class="payout-card">
+          <h4>Awaiting the workshop's estimate</h4>
+          <p class="payout-note">Your car goes to the workshop for a verified repair price — your payout is calculated from that and appears here. No action needed from you.</p>
         </div>`;
     }
 
@@ -758,8 +727,7 @@ function renderDraft() {
     : "";
   if (gname) rows.push(["Workshop", esc(gname)]);
   if (d.description) rows.push(["What happened", esc(d.description)]);
-  (d.estimate || []).forEach((l, i) =>
-    rows.push([i === 0 ? "Estimate" : "", `${esc(l.item)} — ₹${Number(l.amount_inr).toLocaleString("en-IN")}`]));
+  // No price rows: customers describe, the WORKSHOP prices the repair.
   if ((d.documents_submitted || []).length) {
     rows.push(["Docs you have", d.documents_submitted.map((x) => esc(DOC_LABELS[x] || x)).join(", ")]);
   }

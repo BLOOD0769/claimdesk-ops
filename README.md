@@ -61,7 +61,8 @@ Resets the database to exactly the seed data (13 claims from `seed_claims.json`)
 - **Example:** `curl -X POST http://localhost:8000/api/admin/reset`
 
 #### `POST /api/claims`
-Files a new claim. Body is one claim object, same shape as `data/practice_claims.json`.
+Files a new claim — body is one claim object, same shape as `data/practice_claims.json` — and runs the engine. The **`estimate` array is optional**: integrations and test suites may file priced claims (the example below does), but ClaimDesk's own customer wizard and chat assistant file with `estimate: []` — **customers describe, the workshop prices.** An unpriced claim can't be auto-approved at ₹0 — triage routes it to `MANUAL_REVIEW` (R8: *"no repair prices on the claim yet"*) so the officer sends it to a workshop, whose verified estimate re-prices the claim.
+
 - **Request body:**
 ```json
 {
@@ -108,13 +109,13 @@ Runs the SLA job as of a given `now`. Applies S1–S3: reminders for docs-pendin
 Resolves an NCB advisory (R6): the payout is smaller than the no-claim bonus the customer would lose, so *they* decide. Body: `{"policy_no": "...", "decision": "proceed" | "withdraw"}`. `proceed` resumes triage at R7/R8; `withdraw` closes the claim as `WITHDRAWN` with the no-claim bonus intact. Two-factor (claim ID + policy number) like every customer endpoint. Ops can also move a CCP claim manually (see transitions).
 
 #### `POST /api/claims/<id>/garage-request` (ops)
-Sends any **active** claim (not closed, not already waiting on an estimate) to a workshop for an itemised, at-market estimate — including claims the engine auto-decided (fast-track, NCB advisory, docs pending), since those are priced off the customer's own estimate. The claim moves to `GARAGE_ESTIMATE_PENDING` and appears in that garage's portal. Closed claims (`REJECTED`, `SETTLED`, `AUTO_CLOSED`, `WITHDRAWN`) are refused.
+Sends any **active** claim (not closed, not already waiting on an estimate) to a workshop for an itemised, at-market estimate — including claims the engine auto-decided, since those already carry a priced estimate. This is also the standard next step for **unpriced claims** (everything filed from the customer wizard): the officer routes the car to a workshop and the verified estimate re-prices it. The claim moves to `GARAGE_ESTIMATE_PENDING` and appears in that garage's portal. Closed claims (`REJECTED`, `SETTLED`, `AUTO_CLOSED`, `WITHDRAWN`) are refused.
 
 #### `POST /api/claims/<id>/photo` · `GET /api/claims/<id>/photo?kind=`
 Customer attaches photos (optional but nudged). **Kinds:** `damage` (default — goes to the officer *and* the workshop for repair evaluation), plus `driving_licence` and `rc` — identity documents for the **officer's verification only**. Upload body is the raw image bytes; the server validates by **magic bytes** (JPEG/PNG/WebP/GIF only — a renamed script is refused with 400) and caps size at 5 MB (413). One photo per kind, stored in SQLite with the claim; re-uploading replaces. The GET serves the bytes back: ops reads any kind (open surface); the scoped workshop (`X-Garage-Id` must match the claim's garage) may only read `kind=damage` — a workshop asking for a licence/RC photo gets the same uniform 404 as a missing photo, so a probing garage can't tell whether one exists. `PHOTO_ADDED` lands in the audit trail per upload.
 
 #### `GET /api/garage/jobs` · `POST /api/garage/jobs/<id>/estimate` (garage)
-The workshop's worklist and estimate submission. Header `X-Garage-Id` scopes the view — a workshop only ever sees its own jobs, and sees car + damage + the customer's estimate to price against, never payout/IDV/premium data. The estimate is itemised (`{"lines": [{"item", "part_type", "amount_inr"}], "note"}`); the engine re-runs Part A (depreciation, zero-dep, deductible) on these verified numbers, the claim returns to MANUAL_REVIEW, and a `REVIEW_FLAG` fires if the verified total differs from the customer's estimate by more than 20%.
+The workshop's worklist and estimate submission. Header `X-Garage-Id` scopes the view — a workshop only ever sees its own jobs, and sees car + damage + the customer's estimate when it has one (usually empty — the workshop's verified numbers are the source of truth), never payout/IDV/premium data. The estimate is itemised (`{"lines": [{"item", "part_type", "amount_inr"}], "note"}`); the engine re-runs Part A (depreciation, zero-dep, deductible) on these verified numbers, the claim returns to MANUAL_REVIEW, and a `REVIEW_FLAG` fires if the verified total differs from the customer's estimate by more than 20%.
 
 #### Authentication (demo mode)
 Both staff portals are **open by design** in this demo — anyone can click through
@@ -184,7 +185,8 @@ file claim
    │      R5 early / late / duplicate → MANUAL_REVIEW
    │      R6 payout < NCB at stake → CUSTOMER_CONFIRMATION_PENDING (+NCB_ADVISORY)
    │      R7 ≤ ₹25,000 at network garage → FAST_TRACK_APPROVED
-   │      R8 otherwise → MANUAL_REVIEW
+   │      R8 otherwise → MANUAL_REVIEW (unpriced claims land here too:
+   │      customers don't price repairs — the workshop's estimate does)
    ├─ B4  outbox: ACK always; DOCS_MISSING / APPROVED / NCB_ADVISORY by status;
    │      rejections: NOTHING automatic — a human must confirm first
    └─ event: the rule + reason is written to the audit trail, so ops sees

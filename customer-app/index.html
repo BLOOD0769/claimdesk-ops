@@ -39,7 +39,7 @@
       <li class="step active" data-step="1"><span>1</span> Your policy</li>
       <li class="step" data-step="2"><span>2</span> What happened</li>
       <li class="step" data-step="3"><span>3</span> Garage</li>
-      <li class="step" data-step="4"><span>4</span> Docs &amp; estimate</li>
+      <li class="step" data-step="4"><span>4</span> Docs &amp; photos</li>
     </ol>
 
     <div class="card">
@@ -119,16 +119,11 @@
         <div id="garage-list" class="garage-list"><p class="empty">Loading garages…</p></div>
       </div>
 
-      <!-- Step 4: docs + estimate -->
+      <!-- Step 4: docs + photos -->
       <div class="wizard-pane" id="pane-4" hidden>
-        <h2>Documents &amp; repair estimate</h2>
+        <h2>Documents &amp; photos</h2>
         <p class="hint">Tick what you have. Whatever you're missing, we'll list it on your claim so you know exactly what to send.</p>
         <div id="docs-checklist" class="docs-checklist"></div>
-
-        <h3>Repair estimate</h3>
-        <label class="check"><input type="checkbox" id="f-garage-estimate"> My garage will send the estimate later</label>
-        <div id="estimate-lines"></div>
-        <button class="btn btn-ghost" id="btn-add-line" type="button">+ Add a repair line</button>
 
         <h3>Photo of the damage <span class="qsub">(recommended — speeds up review)</span></h3>
         <input type="file" id="f-photo" accept="image/jpeg,image/png,image/webp,image/gif"
@@ -235,6 +230,6 @@
 <footer class="foot">ClaimDesk · synthetic demo data · everything here is a friendly human away if you're stuck</footer>
 
 <div id="toast" class="toast" hidden></div>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
