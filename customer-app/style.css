@@ -303,3 +303,29 @@ textarea { resize: vertical; }
 /* damage photo (optional, nagged) */
 .photo-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
 .photo-preview, .damage-photo { width: 132px; height: 100px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }
+
+/* ---------------- L3 chat assistant ---------------- */
+
+.chat-card { display: flex; flex-direction: column; gap: 12px; }
+.chat-log {
+  display: flex; flex-direction: column; gap: 8px;
+  max-height: 320px; overflow-y: auto; padding: 4px 2px;
+}
+.bubble {
+  max-width: 86%; padding: 9px 13px; border-radius: 14px;
+  font-size: 14.5px; line-height: 1.45; white-space: pre-wrap;
+}
+.bubble.bot { background: #eef2ff; border: 1px solid #dbe3ff; align-self: flex-start; border-bottom-left-radius: 4px; }
+.bubble.bot.warn { background: #fff4e5; border-color: #ffe0b2; }
+.bubble.user { background: #1a4fd6; color: #fff; align-self: flex-end; border-bottom-right-radius: 4px; }
+.chat-form { display: flex; gap: 8px; }
+.chat-form input { flex: 1; }
+.chat-draft { border-top: 1px dashed #d7dcea; padding-top: 10px; }
+.draft-title { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: #6a7186; margin-bottom: 6px; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip {
+  border: 1px solid #c9d2f2; background: #f6f8ff; color: #1a4fd6;
+  border-radius: 999px; padding: 5px 12px; font-size: 13px; cursor: pointer;
+}
+.chip:hover { background: #e9eeff; }
+.chat-file-row { display: flex; gap: 8px; justify-content: flex-end; }

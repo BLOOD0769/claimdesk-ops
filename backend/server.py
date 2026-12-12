@@ -13,6 +13,8 @@ from flask import Flask, jsonify, request
 import clock
 import db
 import rules
+from agent import copilot, filing
+from agent import llm as agent_llm
 from clock import now_str, today_str  # one place that knows about time
 from engine import sla as engine_sla
 from engine.flags import compute_flags
@@ -330,6 +332,13 @@ def reset():
 @app.post("/api/claims")
 def file_claim():
     body = request.get_json(silent=True) or {}
+    return _file_claim_core(body)
+
+
+def _file_claim_core(body):
+    """The one true filing path — used by the contract endpoint, the L3
+    filing assistant and anything else that files a claim. One validation,
+    one write path, one audit trail."""
 
     def need(field, label):
         if not body.get(field):
@@ -1166,6 +1175,165 @@ def garage_submit_estimate(claim_id):
     return jsonify({"ok": True, "claim_id": claim_id, "total_inr": total,
                     "estimated_payable_inr": breakdown["estimated_payable_inr"],
                     "status": "MANUAL_REVIEW"})
+
+
+# ---------------------------------------------------------------- L3 agents
+# Two assistants over the deterministic engine: a customer-facing filing
+# assistant and an officer-facing reviewer copilot. Design contract
+# (DECISION_LOG 16:10): the LLM never touches the DB and never applies a
+# decision — server code gathers facts, clamps every LLM value against
+# rules.py, and all writes go through the same guarded paths as humans.
+# No GEMINI_API_KEY configured is a NORMAL state: the chat/copilot
+# answer 503 with a clear message and the L2 product is untouched.
+
+
+@app.post("/api/agent/filing/chat")
+def agent_filing_chat():
+    body = request.get_json(silent=True) or {}
+    text = (body.get("text") or "").strip()
+    if not text:
+        return err("Tell me what happened — I need a few words to work with.")
+    if not agent_llm.available():
+        return err("The AI assistant isn't set up on this deployment (no GEMINI_API_KEY "
+                   "in claimdesk/.env). The normal wizard still files exactly the same way.",
+                   503, "llm_not_configured")
+    with db.connect() as conn:
+        draft, _ = filing.clamp_draft(body.get("draft"), conn)
+        try:
+            new_draft, reply = filing.chat(text, draft, today_str(), agent_llm)
+        except agent_llm.AgentError as e:
+            return err(f"The AI assistant couldn't answer just now: {e}", 502, "llm_error")
+        draft, problems = filing.clamp_draft(new_draft, conn)
+        garages = [dict(g) for g in conn.execute(
+            """SELECT garage_id, name, city, network FROM garages
+               WHERE network = 1 ORDER BY city, name LIMIT 12""")]
+    return jsonify({
+        "draft": draft,
+        "reply": reply,
+        "problems": problems,
+        "missing": filing.missing_fields(draft),
+        "ready": filing.ready_to_file(draft),
+        "garage_options": garages,
+    })
+
+
+# Mechanical corrections without an LLM call: the UI's quick chips
+# (garage picker, claim type) set fields directly and get a deterministic
+# reply — fast, free, and honest about what's still missing.
+FIELD_LABELS = {"policy_no": "the policy number", "claim_type": "the type of loss",
+                "incident_date": "when it happened", "garage_id": "the workshop"}
+
+
+@app.post("/api/agent/filing/set")
+def agent_filing_set():
+    body = request.get_json(silent=True) or {}
+    with db.connect() as conn:
+        draft, problems = filing.merge_patch(body.get("draft"), body.get("patch"), conn)
+        garages = [dict(g) for g in conn.execute(
+            """SELECT garage_id, name, city, network FROM garages
+               WHERE network = 1 ORDER BY city, name LIMIT 12""")]
+        garage_name = None
+        if draft.get("garage_id"):
+            row = conn.execute("SELECT name FROM garages WHERE garage_id = ?",
+                               (draft["garage_id"],)).fetchone()
+            garage_name = row["name"] if row else None
+    missing = filing.missing_fields(draft)
+    bits = []
+    patch = body.get("patch") or {}
+    if patch.get("garage_id") and garage_name:
+        bits.append(f"Workshop set to {garage_name}.")
+    if patch.get("claim_type"):
+        bits.append(f"Claim type: {draft['claim_type']}.")
+    if missing:
+        bits.append("Still needed: " + ", ".join(FIELD_LABELS[m] for m in missing) + ".")
+    else:
+        bits.append("That's everything I need — ready to file when you are.")
+    return jsonify({
+        "draft": draft,
+        "reply": " ".join(bits),
+        "problems": problems,
+        "missing": missing,
+        "ready": filing.ready_to_file(draft),
+        "garage_options": garages,
+    })
+
+
+@app.post("/api/agent/filing/submit")
+def agent_filing_submit():
+    """Files the chat draft through the SAME core as POST /api/claims —
+    identical validation, identical triage, identical audit trail.
+    Works without an LLM key: a completed draft is just a claim."""
+    body = request.get_json(silent=True) or {}
+    with db.connect() as conn:
+        draft, problems = filing.clamp_draft(body.get("draft"), conn)
+        missing = filing.missing_fields(draft)
+    if missing:
+        return err("Not enough to file yet — still needed: "
+                   + ", ".join(FIELD_LABELS[m] for m in missing) + ".",
+                   400, "draft_incomplete")
+    if problems and not draft.get("policy_no"):
+        return err(problems[0], 400, "draft_incomplete")
+    decl = draft["declarations"]
+    claim_body = {
+        "policy_no": draft["policy_no"],
+        "claim_type": draft["claim_type"],
+        "incident_date": draft["incident_date"],
+        "garage_id": draft["garage_id"],
+        "description": draft.get("description") or "Filed via the ClaimDesk assistant.",
+        # Unstated declarations file as the safe default (no licence
+        # issue, no alcohol, personal use) — the officer sees them on the
+        # claim and the officer's reason can correct them.
+        "declarations": {
+            "driver_had_valid_licence": decl.get("driver_had_valid_licence") is True,
+            "alcohol_involved": decl.get("alcohol_involved") is True,
+            "commercial_use": decl.get("commercial_use") is True,
+            "cause": decl.get("cause") or "other",
+        },
+        "documents_submitted": draft.get("documents_submitted") or [],
+        "estimate": draft.get("estimate") or [],
+        "via": "agent",
+    }
+    return _file_claim_core(claim_body)
+
+
+@app.get("/api/agent/copilot/<claim_id>/brief")
+def agent_copilot_brief(claim_id):
+    """The case file, gathered by server code from the system of record.
+    Deliberately LLM-free: it works with no key and is useful on its own."""
+    with db.connect() as conn:
+        brief = copilot.build_brief(conn, claim_id)
+    if brief is None:
+        return err(f"No claim with id {claim_id}.", 404, "not_found")
+    return jsonify({"claim_id": claim_id, "brief": brief,
+                    "llm_available": agent_llm.available()})
+
+
+@app.post("/api/agent/copilot/<claim_id>/recommend")
+def agent_copilot_recommend(claim_id):
+    if not agent_llm.available():
+        return err("The copilot isn't set up on this deployment (no GEMINI_API_KEY "
+                   "in claimdesk/.env). The case brief still works.",
+                   503, "llm_not_configured")
+    with db.connect() as conn:
+        brief = copilot.build_brief(conn, claim_id)
+        if brief is None:
+            return err(f"No claim with id {claim_id}.", 404, "not_found")
+        allowed = brief["allowed_next_statuses"]
+        if not allowed:
+            return err(f"{claim_id} is {brief['claim']['status']} — terminal. "
+                       "There's nothing left to recommend.", 409, "conflict")
+        prompt = ("CASE FILE (JSON, authoritative):\n"
+                  + json.dumps(brief, indent=1, default=str)[:14000]
+                  + "\n\nWrite the recommendation for the officer now.")
+        try:
+            raw = agent_llm.generate_json(prompt, system=copilot.COPILOT_SYSTEM,
+                                          temperature=0.2)
+        except agent_llm.AgentError as e:
+            return err(f"The copilot couldn't complete its review: {e}", 502, "llm_error")
+        rec = copilot.clamp_recommendation(raw, allowed)
+    rec["generated_at"] = now_str()
+    rec["model"] = agent_llm.model_name()
+    return jsonify({"claim_id": claim_id, "recommendation": rec})
 
 
 # ---------------------------------------------------------------- boot

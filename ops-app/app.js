@@ -273,6 +273,13 @@ function renderDetail(d) {
       })()}
     </div>
 
+    <div class="d-section" id="copilot-section">
+      <h3>Copilot ✦ <span class="qsub">(drafts only — you decide)</span></h3>
+      <button class="btn" id="a-copilot-brief" type="button">Load case brief</button>
+      <button class="btn btn-primary" id="a-copilot-run" type="button" style="margin-left:6px">Ask the copilot</button>
+      <div id="copilot-out" style="margin-top:10px"></div>
+    </div>
+
     <div class="d-section">
       <h3>Automated decision <span class="qsub">(engine, at filing — human can override)</span></h3>
       ${(c.flags || []).length
@@ -407,6 +414,103 @@ function renderDetail(d) {
   $("a-save-note").onclick = saveNote;
   const sendGarage = $("a-send-garage");
   if (sendGarage) sendGarage.onclick = sendGarageRequest;
+  const briefBtn = $("a-copilot-brief");
+  if (briefBtn) briefBtn.onclick = () => loadCopilotBrief();
+  const runBtn = $("a-copilot-run");
+  if (runBtn) runBtn.onclick = () => runCopilot();
+}
+
+/* ---------------- L3 copilot ----------------
+   The brief is server-gathered fact; the recommendation is an LLM draft
+   clamped to the transition rules. Nothing applies itself: applying
+   prefills the SAME status/reason controls a human uses. */
+
+let copilotBrief = null;
+
+async function loadCopilotBrief() {
+  const out = $("copilot-out");
+  out.innerHTML = `<p class="qsub">Gathering the case file…</p>`;
+  try {
+    const resp = await api(`/api/agent/copilot/${currentDetailId}/brief`);
+    copilotBrief = resp.brief;
+    const b = resp.brief;
+    const pb = b.payout_breakdown;
+    out.innerHTML = `
+      <dl class="kv">
+        <dt>Flags</dt><dd>${b.claim.flags.length ? b.claim.flags.map((f) => esc(f)).join(", ") : "—"}</dd>
+        <dt>Customer estimate</dt><dd>₹${Number(b.customer_estimate_total_inr).toLocaleString("en-IN")}${(b.claim.estimate || []).length ? "" : " (no lines!)"}</dd>
+        <dt>Engine payable</dt><dd>${b.estimated_payable_inr == null ? "—" : "₹" + Number(b.estimated_payable_inr).toLocaleString("en-IN")}${pb ? ` <span class="qsub">(${esc(pb.source || "engine")})</span>` : ""}</dd>
+        <dt>Docs missing</dt><dd>${b.missing_documents.length ? b.missing_documents.map((d) => esc(d)).join(", ") : "none"}</dd>
+        <dt>Prior claims (policy)</dt><dd>${b.prior_claims_on_policy.length
+          ? b.prior_claims_on_policy.map((p) => `${esc(p.claim_id)} ${esc(p.status)}`).join(" · ")
+          : "none"}</dd>
+        <dt>Allowed next</dt><dd>${b.allowed_next_statuses.map((s) => esc(s)).join(", ") || "terminal"}</dd>
+      </dl>
+      ${resp.llm_available ? "" : `<p class="qsub">No LLM key on this deployment — the brief still works; "Ask the copilot" needs GEMINI_API_KEY in claimdesk/.env.</p>`}`;
+  } catch (e) {
+    out.innerHTML = `<p class="qsub">${esc(e.message)}</p>`;
+  }
+}
+
+async function runCopilot() {
+  const out = $("copilot-out");
+  if (!copilotBrief) await loadCopilotBrief();
+  if (!copilotBrief) return;
+  out.insertAdjacentHTML("beforeend", `<p class="qsub" id="copilot-thinking">Reading the case file and drafting a recommendation…</p>`);
+  try {
+    const resp = await api(`/api/agent/copilot/${currentDetailId}/recommend`, { method: "POST", body: {} });
+    renderRecommendation(resp.recommendation);
+  } catch (e) {
+    $("copilot-thinking")?.remove();
+    out.insertAdjacentHTML("beforeend", `<p class="qsub">${esc(e.message)}</p>`);
+  }
+}
+
+function renderRecommendation(rec) {
+  $("copilot-thinking")?.remove();
+  const out = $("copilot-out");
+  const ok = rec.status_allowed && rec.recommended_status;
+  const bullets = (arr) => (arr || []).map((x) => `<li>${esc(x)}</li>`).join("");
+  out.insertAdjacentHTML("beforeend", `
+    <div class="copilot-card">
+      <div class="copilot-head">
+        Recommends: <strong>${ok ? esc(rec.recommended_status) : "no valid status (see note)"}</strong>
+        ${ok ? "" : `<span class="qsub"> — the model's suggestion wasn't an allowed move from here, so it's withheld. Judge it yourself below.</span>`}
+        <span class="qsub"> · ${esc(rec.model || "")} · ${esc((rec.generated_at || "").replace("T", " ").slice(0, 16))}</span>
+      </div>
+      ${rec.reasons.length ? `<ul class="copilot-list">${bullets(rec.reasons)}</ul>` : ""}
+      ${rec.clause_references.length ? `<p class="qsub">Cited: ${rec.clause_references.map((c) => esc(c)).join(" · ")}</p>` : ""}
+      ${rec.risk_notes.length ? `<div class="copilot-risk"><b>Double-check:</b><ul class="copilot-list">${bullets(rec.risk_notes)}</ul></div>` : ""}
+      ${rec.customer_message ? `
+        <div class="copilot-msg">
+          <div class="qsub">Draft message for the customer (editable):</div>
+          <textarea id="copilot-msg" rows="4">${esc(rec.customer_message)}</textarea>
+        </div>` : ""}
+      <div class="copilot-actions">
+        ${ok ? `<button class="btn btn-primary" id="copilot-apply" type="button">Apply “${esc(rec.recommended_status)}” to the form</button>` : ""}
+        <button class="btn" id="copilot-reject" type="button">Reject suggestion (note it)</button>
+      </div>
+      <p class="qsub">Applying only fills the status/reason boxes above — you still press Save status. Nothing the copilot does skips the audit trail.</p>
+    </div>`);
+
+  const apply = $("copilot-apply");
+  if (apply) apply.onclick = () => {
+    $("a-status").value = rec.recommended_status;
+    const msg = $("copilot-msg") ? $("copilot-msg").value.trim() : "";
+    $("a-reason").value = msg || `[copilot ${rec.generated_at}] recommended ${rec.recommended_status}`;
+    toast(`Copilot draft loaded into the form — review and press Save status.`, false);
+  };
+  $("copilot-reject").onclick = async () => {
+    try {
+      await api(`/api/claims/${currentDetailId}/notes`, {
+        method: "POST",
+        body: { text: `Copilot suggestion REJECTED by officer. It recommended: ${
+          rec.recommended_status || "(no valid status)"}. Reasons were: ${
+          (rec.reasons || []).join(" | ") || "—"}.`, author: "Ops (copilot audit)" } });
+      toast("Rejection noted on the claim's internal notes.", false);
+      renderDetail(currentDetail);
+    } catch (e) { toast(e.message); }
+  };
 }
 
 async function sendGarageRequest() {

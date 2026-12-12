@@ -94,12 +94,16 @@ function fmtWhen(iso) {
 
 $("tab-file").onclick = () => switchTab("file");
 $("tab-track").onclick = () => switchTab("track");
+$("tab-chat").onclick = () => switchTab("chat");
 
 function switchTab(which) {
   $("view-file").hidden = which !== "file";
   $("view-track").hidden = which !== "track";
+  $("view-chat").hidden = which !== "chat";
   $("tab-file").classList.toggle("active", which === "file");
   $("tab-track").classList.toggle("active", which === "track");
+  $("tab-chat").classList.toggle("active", which === "chat");
+  if (which === "chat" && !$("chat-log").children.length) greet();
   if (which === "track") $("track-id").focus();
 }
 
@@ -619,3 +623,194 @@ async function renderTrack(id, policyNo) {
   }
   gotoStep(1);
 })();
+
+/* ================= L3: chat filing assistant =================
+   The assistant turns the customer's own words into a structured
+   draft; the backend clamps every value against the real rules and
+   the File button goes through the SAME endpoint as the wizard. */
+
+const chat = { draft: null, garages: [], busy: false };
+
+const CHAT_FIELD_LABELS = {
+  policy_no: "your policy number (MP-XXXX)",
+  claim_type: "what kind of loss it was",
+  incident_date: "when it happened",
+  garage_id: "which workshop will do the repair",
+};
+
+function greet() {
+  addBubble(
+    "Hi — sorry about the car trouble. Tell me what happened in your own words " +
+    "(for example: \"last night someone hit my parked car, policy MP-1006\"), and I'll " +
+    "turn it into a claim and ask for anything I'm missing.",
+    "bot");
+}
+
+function addBubble(text, who) {
+  const log = $("chat-log");
+  const div = document.createElement("div");
+  div.className = `bubble ${who}`;
+  div.textContent = text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+
+function addProblemChips(problems) {
+  (problems || []).forEach((p) => addBubble(p, "bot warn"));
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function fmtDate(d) {
+  if (!d) return "";
+  try {
+    return new Date(d + "T00:00:00").toLocaleDateString("en-IN",
+      { day: "numeric", month: "short", year: "numeric" });
+  } catch {
+    return d;
+  }
+}
+
+const TYPE_LABELS = { accident: "Accident", theft: "Theft", flood: "Flood", glass: "Glass damage" };
+
+function renderDraft() {
+  const d = chat.draft;
+  if (!d) return;
+  $("chat-draft").hidden = false;
+  const rows = [];
+  if (d.policy_no) rows.push(["Policy", esc(d.policy_no)]);
+  if (d.claim_type) rows.push(["Type", esc(TYPE_LABELS[d.claim_type] || d.claim_type)]);
+  if (d.incident_date) rows.push(["When", esc(fmtDate(d.incident_date))]);
+  const gname = d.garage_id
+    ? ((chat.garages.find((g) => g.garage_id === d.garage_id) || {}).name || d.garage_id)
+    : "";
+  if (gname) rows.push(["Workshop", esc(gname)]);
+  if (d.description) rows.push(["What happened", esc(d.description)]);
+  (d.estimate || []).forEach((l, i) =>
+    rows.push([i === 0 ? "Estimate" : "", `${esc(l.item)} — ₹${Number(l.amount_inr).toLocaleString("en-IN")}`]));
+  if ((d.documents_submitted || []).length) {
+    rows.push(["Docs you have", d.documents_submitted.map((x) => esc(DOC_LABELS[x] || x)).join(", ")]);
+  }
+  $("draft-kv").innerHTML = rows
+    .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+
+  // Quick-fix chips for the two structured picks — deterministic /set
+  // calls, no LLM round-trip.
+  const chips = [];
+  if (!d.claim_type) {
+    chips.push(["accident", "It was an accident"], ["theft", "My car was stolen"],
+               ["flood", "Flood damage"], ["glass", "Glass only"]);
+  }
+  if (!d.garage_id) {
+    (chat.garages || []).slice(0, 4).forEach((g) =>
+      chips.push([`garage:${g.garage_id}`, `${g.name} (${g.city})`]));
+  }
+  $("draft-chips").innerHTML = chips
+    .map(([val, label]) => `<button type="button" class="chip" data-set="${esc(val)}">${esc(label)}</button>`)
+    .join("");
+  $("draft-chips").hidden = !chips.length;
+  $("btn-chat-file").hidden = !draftReady();
+}
+
+function draftReady() {
+  return chat.draft && !(chat.missing || []).length;
+}
+
+async function chatPost(path, body) {
+  const resp = await api(path, { method: "POST", body });
+  chat.draft = resp.draft;
+  chat.missing = resp.missing;
+  chat.garages = resp.garage_options || chat.garages;
+  renderDraft();
+  return resp;
+}
+
+$("chat-form").onsubmit = async (e) => {
+  e.preventDefault();
+  if (chat.busy) return;
+  const text = $("chat-input").value.trim();
+  if (!text) return;
+  $("chat-input").value = "";
+  addBubble(text, "user");
+  chat.busy = true;
+  $("btn-chat-send").disabled = true;
+  // No draft yet -> seed the policy from the wizard's state if known.
+  const seed = chat.draft || (state.policy ? { policy_no: state.policy.policy_no } : {});
+  try {
+    const resp = await chatPost("/api/agent/filing/chat", { text, draft: seed });
+    addBubble(resp.reply, "bot");
+    addProblemChips(resp.problems);
+    $("chat-success").hidden = true;
+  } catch (e) {
+    addBubble(e.message, "bot warn");
+  } finally {
+    chat.busy = false;
+    $("btn-chat-send").disabled = false;
+    $("chat-input").focus();
+  }
+};
+
+$("draft-chips").onclick = async (e) => {
+  const btn = e.target.closest(".chip");
+  if (!btn || chat.busy) return;
+  chat.busy = true;
+  const val = btn.dataset.set;
+  const patch = val.startsWith("garage:") ? { garage_id: val.slice(7) } : { claim_type: val };
+  try {
+    const resp = await chatPost("/api/agent/filing/set", { draft: chat.draft, patch });
+    addBubble(resp.reply, "bot");
+  } catch (e) {
+    addBubble(e.message, "bot warn");
+  } finally {
+    chat.busy = false;
+  }
+};
+
+$("btn-chat-file").onclick = async () => {
+  if (chat.busy || !draftReady()) return;
+  chat.busy = true;
+  $("btn-chat-file").disabled = true;
+  try {
+    const resp = await api("/api/agent/filing/submit", { method: "POST", body: { draft: chat.draft } });
+    // Same success contract as the wizard: real claim id + honest next steps.
+    $("chat-success").hidden = false;
+    $("chat-claim-id").textContent = resp.claim_id;
+    const docs = (resp.missing_documents || []);
+    $("chat-next").textContent =
+      `Status: ${resp.status}.` + (docs.length
+        ? ` Documents still needed: ${docs.map((d) => (DOC_LABELS[d] || d)).join(", ")}.`
+        : " Nothing else is needed from you right now.");
+    addBubble(`Filed! Your claim ID is ${resp.claim_id}. You can track it under Track a claim.`, "bot");
+    // Reset the conversation for the next claim.
+    chat.draft = null;
+    chat.missing = null;
+    $("chat-draft").hidden = true;
+    $("btn-chat-file").hidden = true;
+    state.lastClaim = resp;
+  } catch (e) {
+    addBubble(e.message, "bot warn");
+  } finally {
+    chat.busy = false;
+    $("btn-chat-file").disabled = false;
+  }
+};
+
+$("btn-chat-reset").onclick = () => {
+  chat.draft = null;
+  chat.missing = null;
+  $("chat-log").innerHTML = "";
+  $("chat-draft").hidden = true;
+  $("chat-success").hidden = true;
+  $("btn-chat-file").hidden = true;
+  greet();
+};
+
+$("btn-chat-track").onclick = () => {
+  switchTab("track");
+  $("track-id").value = state.lastClaim ? state.lastClaim.claim_id : "";
+  $("track-policy").value = chat.lastPolicy || (state.policy ? state.policy.policy_no : "");
+  $("track-form").requestSubmit();
+};

@@ -19,6 +19,7 @@
     </div>
     <nav class="tabs">
       <button class="tab active" id="tab-file" type="button">File a claim</button>
+      <button class="tab" id="tab-chat" type="button">Chat &amp; file ✦</button>
       <button class="tab" id="tab-track" type="button">Track a claim</button>
     </nav>
   </div>
@@ -175,11 +176,51 @@
     <div id="track-result"></div>
   </section>
 
+  <!-- ============================== CHAT (L3) ============================== -->
+  <section id="view-chat" hidden>
+    <div class="hero">
+      <h1>Just tell me what happened.</h1>
+      <p>Write it the way you'd tell a friend — "last night someone hit my car's rear bumper
+         in the parking lot, policy MP-1006". I'll turn it into a claim, ask for anything
+         missing, and file it for you. Your words go to an AI assistant; the filing itself
+         goes through the same checks as the form.</p>
+    </div>
+
+    <div class="card chat-card">
+      <div class="chat-log" id="chat-log" aria-live="polite"></div>
+      <div class="chat-draft" id="chat-draft" hidden>
+        <div class="draft-title">What I have so far</div>
+        <dl class="kv" id="draft-kv"></dl>
+        <div class="chip-row" id="draft-chips"></div>
+      </div>
+      <form class="chat-form" id="chat-form">
+        <input id="chat-input" type="text" autocomplete="off"
+               placeholder="e.g. Last night someone hit my parked car, policy MP-1006">
+        <button class="btn btn-primary" type="submit" id="btn-chat-send">Send</button>
+      </form>
+      <div class="chat-file-row">
+        <button class="btn" id="btn-chat-reset" type="button">Start over</button>
+        <button class="btn btn-primary" id="btn-chat-file" type="button" hidden>File my claim</button>
+      </div>
+      <p class="qsub" id="chat-note">The assistant drafts; ClaimDesk's rules engine decides
+         everything after filing — exactly like the form.</p>
+    </div>
+
+    <div class="card success" id="chat-success" hidden>
+      <div class="success-icon">✓</div>
+      <h2>Filed through the assistant.</h2>
+      <p>Keep this claim ID handy — it's how you track everything:</p>
+      <div class="claim-id-big" id="chat-claim-id"></div>
+      <p id="chat-next" class="hint"></p>
+      <button class="btn btn-primary" id="btn-chat-track" type="button">Track this claim</button>
+    </div>
+  </section>
+
 </main>
 
 <footer class="foot">ClaimDesk · synthetic demo data · everything here is a friendly human away if you're stuck</footer>
 
 <div id="toast" class="toast" hidden></div>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

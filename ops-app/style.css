@@ -215,3 +215,16 @@ textarea {
 /* customer damage photo */
 .photo-row { display: flex; align-items: center; gap: 12px; }
 .damage-photo { width: 150px; height: 112px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }
+
+/* ---------------- L3 copilot ---------------- */
+
+.copilot-card {
+  border: 1px solid #d9e0f5; border-left: 3px solid #1a4fd6; border-radius: 8px;
+  background: #f8faff; padding: 10px 12px; margin-top: 8px;
+}
+.copilot-head { font-size: 14px; margin-bottom: 6px; }
+.copilot-list { margin: 4px 0 6px 18px; padding: 0; font-size: 13.5px; }
+.copilot-list li { margin-bottom: 3px; }
+.copilot-risk { background: #fff7e8; border: 1px solid #f2e3c2; border-radius: 6px; padding: 6px 10px; margin: 6px 0; font-size: 13.5px; }
+.copilot-msg textarea { width: 100%; margin-top: 4px; font: inherit; }
+.copilot-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
