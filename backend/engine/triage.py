@@ -98,14 +98,18 @@ def triage(policy, incident_date, declarations, claim_type, missing_documents,
             return ("MANUAL_REVIEW", [], f"R5: {flag.lower()} -> manual review")
 
     # R6 — the customer should decide: claiming costs more NCB than it pays.
+    # A Rs 0 payable (zero-priced line, prices under the deductible) is
+    # nonsense here — no honest advisory can be offered on it.
     stake = ncb_stake_inr(policy)
-    if not unpriced and stake > 0 and payable < stake:
+    if not unpriced and payable > 0 and stake > 0 and payable < stake:
         return ("CUSTOMER_CONFIRMATION_PENDING", ["NCB_ADVISORY"],
                 f"R6: payout {rupees} is less than the no-claim bonus at stake "
                 f"(Rs {stake:,}) -> customer decides")
 
     # R7 — small claim at a cashless network garage: approve automatically.
-    if not unpriced and payable <= FAST_TRACK_LIMIT_INR and garage_network:
+    # payable > 0 is the guard: an auto-approval needs a REAL price — a
+    # zero-payable claim must never fast-track.
+    if not unpriced and 0 < payable <= FAST_TRACK_LIMIT_INR and garage_network:
         return ("FAST_TRACK_APPROVED", [],
                 f"R7: payout {rupees} <= Rs {FAST_TRACK_LIMIT_INR:,} at a "
                 f"network garage -> fast track")
@@ -115,5 +119,9 @@ def triage(policy, incident_date, declarations, claim_type, missing_documents,
         return ("MANUAL_REVIEW", [],
                 "R8: no repair prices on the claim yet -> manual review; "
                 "send it to a workshop for a verified estimate")
+    if payable <= 0:
+        return ("MANUAL_REVIEW", [],
+                "R8: the filed prices don't add up to a payable amount "
+                "after deductions -> manual review")
     return ("MANUAL_REVIEW", [],
             f"R8: payout {rupees} above the fast-track limit -> manual review")

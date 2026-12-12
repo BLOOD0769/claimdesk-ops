@@ -1245,6 +1245,12 @@ def agent_filing_chat():
         except agent_llm.AgentError as e:
             return err(f"The AI assistant couldn't answer just now: {e}", 502, "llm_error")
         draft, problems = filing.clamp_draft(new_draft, conn)
+        # The deterministic voice wins the conversation: if validation
+        # rejected a detail (unknown policy, unknown workshop), the LLM's
+        # thanks/acknowledgement is discarded — the customer hears the
+        # correction, never praise for a detail that failed verification.
+        if problems:
+            reply = " ".join(problems)
         options = [dict(g) for g in conn.execute(
             """SELECT garage_id, name, city, network FROM garages
                WHERE network = 1 ORDER BY city, name LIMIT 12""")]
