@@ -252,6 +252,29 @@ def health():
     return jsonify({"ok": True, "claims": count, "today": today_str()})
 
 
+@app.get("/")
+def index():
+    """Friendly landing for anyone who opens the API root in a browser —
+    the API itself has no HTML pages; the three apps live on their own
+    ports. (This exists because a bare Flask 404 at / looked like the
+    whole backend was broken.)"""
+    return jsonify({
+        "service": "ClaimDesk backend API",
+        "docs": "See README.md for the full endpoint list.",
+        "apps": {
+            "customer": "http://localhost:3000",
+            "ops": "http://localhost:3001",
+            "garage": "http://localhost:3002",
+        },
+        "api_sample": [
+            "GET /api/meta",
+            "POST /api/claims",
+            "GET /api/claims/<id>",
+            "GET /api/garages",
+        ],
+    })
+
+
 @app.get("/api/meta")
 def meta():
     return jsonify({
