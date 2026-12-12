@@ -24,10 +24,19 @@ import server      # noqa: E402  (our Flask app)
 
 
 def run_static(port, directory, label):
-    handler = partial(SimpleHTTPRequestHandler, directory=str(directory))
+    # no-cache on everything static: the browser must revalidate HTML
+    # before using its cached copy, so UI changes show up on a plain
+    # reload (the ?v=N on asset URLs keeps versioned files fast).
+    handler = partial(NoCacheHandler, directory=str(directory))
     httpd = ThreadingHTTPServer(("0.0.0.0", port), handler)
     print(f"  {label:<14} http://localhost:{port}", flush=True)
     httpd.serve_forever()
+
+
+class NoCacheHandler(SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
 
 
 def run_backend():
