@@ -235,9 +235,10 @@ def process_new_claim(conn, claim, policy, garage_network):
 @app.after_request
 def add_cors(resp):
     resp.headers["Access-Control-Allow-Origin"] = "*"
-    # X-Garage-Id must be preflight-approved or the garage portal's
-    # calls die in the browser before they reach Flask.
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Garage-Id"
+    # X-Garage-Id and X-Filename must be preflight-approved or the
+    # garage portal's calls / the customer photo upload die in the
+    # browser before they reach Flask.
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Garage-Id, X-Filename"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, OPTIONS"
     return resp
 

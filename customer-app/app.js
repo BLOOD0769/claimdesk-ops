@@ -353,9 +353,9 @@ $("btn-submit").onclick = async () => {
     let photoNote = "";
     if (photoFile) {
       try {
-        const pr = await fetch(`${API}/api/claims/${encodeURIComponent(resp.claim_id)}/photo`, {
+        const pr = await fetch(`${API}/api/claims/${encodeURIComponent(resp.claim_id)}/photo?filename=${encodeURIComponent(photoFile.name)}`, {
           method: "POST",
-          headers: { "Content-Type": photoFile.type, "X-Filename": photoFile.name },
+          headers: { "Content-Type": photoFile.type },
           body: photoFile,
         });
         if (!pr.ok) throw new Error((await pr.json()).error?.message || "upload failed");
