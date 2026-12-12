@@ -1,26 +1,13 @@
 /* ClaimDesk garage portal — same family as the ops workbench, workshop
    amber instead of ops blue. Dense, calm, phone-friendly. */
 
-/* ---------- sign-in gate ---------- */
-.gate {
-  min-height: 100vh; display: flex; align-items: center; justify-content: center;
-  background: var(--bg); padding: 20px;
-}
-.gate-card {
-  width: 100%; max-width: 380px; background: var(--card);
-  border: 1px solid var(--line); border-radius: 14px; padding: 28px 26px;
-  box-shadow: 0 12px 40px rgba(29, 36, 51, .08);
-}
-.gate-card .field { display: block; margin-bottom: 14px; }
-.gate-card .field span { display: block; font-size: 13px; font-weight: 600; color: var(--ink-soft); margin-bottom: 5px; }
-.gate-card .field select, .gate-card .field input {
-  width: 100%; padding: 10px 12px; font-size: 15px;
+/* ---------- topbar tools (workshop picker; demo mode = no sign-in) ---------- */
+.topbar-tools { display: flex; align-items: center; gap: 8px; }
+.gr-picker {
+  max-width: 280px; padding: 8px 10px; font-size: 13.5px;
   border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink);
 }
-.gate-card .field select:focus, .gate-card .field input:focus {
-  outline: 2px solid var(--primary); outline-offset: -1px;
-}
-.gate-error { margin: 12px 0 0; font-size: 13.5px; color: var(--red); text-align: center; }
+.gr-picker:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
 
 :root {
   --ink: #1d2433;
@@ -159,4 +146,5 @@ textarea#e-note:focus { outline: 2px solid var(--primary); outline-offset: -1px;
 @media (max-width: 560px) {
   .est-line { grid-template-columns: 1fr 1fr; }
   .kv { grid-template-columns: 110px 1fr; }
+  .gr-picker { max-width: 150px; }
 }

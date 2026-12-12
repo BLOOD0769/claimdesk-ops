@@ -10,6 +10,7 @@ let META = null;
 let jobs = [];
 let currentJobId = null;
 let estimateLines = [];
+let currentGarageId = null;
 
 /* ---------------- helpers ---------------- */
 
@@ -39,9 +40,8 @@ function fmtWhen(iso) {
 }
 
 function sessionHeaders() {
-  return sessionStorage.garageKey
-    ? { "X-Garage-Key": sessionStorage.garageKey, "X-Garage-Id": sessionStorage.garageId || "" }
-    : {};
+  // Scoping only: which workshop's queue the backend should return.
+  return { "X-Garage-Id": sessionStorage.garageId || currentGarageId || "" };
 }
 
 async function api(path, options = {}) {
@@ -57,34 +57,16 @@ async function api(path, options = {}) {
     throw new Error("Backend unreachable on :8000 — is run.py still up?");
   }
   const data = await resp.json().catch(() => ({}));
-  if (resp.status === 401) { showGate(); throw new Error(data.error?.message || "Sign in required."); }
   if (!resp.ok) throw new Error(data.error?.message || "Request failed.");
   return data;
 }
 
-/* ---------------- sign-in ---------------- */
+/* ---------------- workshop picker (demo: no sign-in) ---------------- */
 
-function showGate() {
-  $("gate").hidden = false;
-  $("app").hidden = true;
+function pickWorkshop(garageId) {
+  currentGarageId = garageId;
+  sessionStorage.garageId = garageId;
 }
-
-$("gate-form").onsubmit = async (e) => {
-  e.preventDefault();
-  sessionStorage.garageId = $("gate-garage").value;
-  sessionStorage.garageKey = $("gate-key").value.trim();
-  try {
-    await loadJobs(); // proves the code and the garage identity
-    $("gate").hidden = true;
-    $("app").hidden = false;
-    $("gate-key").value = "";
-    $("gate-error").hidden = true;
-  } catch (e2) {
-    sessionStorage.removeItem("garageKey");
-    $("gate-error").textContent = "That code didn't match. Try again.";
-    $("gate-error").hidden = false;
-  }
-};
 
 /* ---------------- job list ---------------- */
 
@@ -100,8 +82,9 @@ async function loadJobs() {
 function renderJobs() {
   const el = $("jobs");
   if (!jobs.length) {
-    el.innerHTML = `<p class="empty">No cars waiting right now. New requests from the
-      claims team will appear here.</p>`;
+    el.innerHTML = `<p class="empty">No cars waiting for this workshop right now.
+      Switch the workshop up top, or check back after the claims team sends
+      an estimate request.</p>`;
     return;
   }
   el.innerHTML = jobs.map((j) => `
@@ -140,7 +123,15 @@ async function openJob(id) {
     toast("This job is no longer in your queue — the list was refreshed.");
     return;
   }
-  renderDrawer();
+  try {
+    renderDrawer();
+  } catch (e) {
+    // Never leave the drawer on its static "Loading…" placeholder: if
+    // rendering fails, say so INSIDE the drawer where it's visible.
+    $("j-title").textContent = id;
+    $("j-body").innerHTML = `<p class="empty">Couldn't render this job — ` +
+      `reload the page and try again. (${esc(e.message)})</p>`;
+  }
   $("backdrop").hidden = false;
   $("drawer").hidden = false;
 }
@@ -277,29 +268,30 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeJob()
 $("btn-refresh").onclick = () => loadJobs().catch((e) => toast(e.message));
 
 (async function boot() {
-  // Garage dropdown for the gate (public contract endpoint).
-  const submitBtn = $("gate-form").querySelector('button[type="submit"]');
+  // Workshop picker (public contract endpoint). Demo mode: no sign-in —
+  // picking a workshop just scopes whose queue you view.
+  let garages = [];
   try {
-    const [meta, garages] = await Promise.all([
-      api("/api/meta"), fetch(API + "/api/garages").then((r) => r.json()),
+    [META, garages] = await Promise.all([
+      api("/api/meta"),
+      fetch(API + "/api/garages").then((r) => r.json()).then((d) => d.garages),
     ]);
-    META = meta;
-    $("gate-garage").innerHTML = garages.garages.map((g) =>
+    $("gr-picker").innerHTML = garages.map((g) =>
       `<option value="${esc(g.garage_id)}">${esc(g.name)} — ${esc(g.city)}${g.network ? " (cashless)" : ""}</option>`).join("");
   } catch (e) {
-    $("gate-garage").innerHTML = `<option value="">Couldn't load garages — check the backend</option>`;
+    $("jobs").innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+    return;
   }
-  // Sign-in needs a real workshop selected; don't let anyone submit an
-  // empty identity (the guard would 401 and look like a wrong code).
-  submitBtn.disabled = !$("gate-garage").value;
-  $("gate-garage").onchange = () => { submitBtn.disabled = !$("gate-garage").value; };
-  if (sessionStorage.garageKey) {
-    try {
-      await loadJobs();
-      $("gate").hidden = true;
-      $("app").hidden = false;
-    } catch { showGate(); }
-  } else {
-    showGate();
-  }
+  // Remember the last workshop viewed in this browser session; default
+  // to the first so the portal lands straight in a queue.
+  currentGarageId = sessionStorage.garageId ||
+    (garages[0] && garages[0].garage_id) || "";
+  if (currentGarageId) $("gr-picker").value = currentGarageId;
+  $("gr-picker").onchange = () => {
+    pickWorkshop($("gr-picker").value);
+    closeJob();
+    loadJobs().catch((e2) => toast(e2.message));
+  };
+  $("app").hidden = false;
+  if (currentGarageId) await loadJobs().catch((e) => toast(e.message));
 })();

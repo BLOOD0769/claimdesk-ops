@@ -14,8 +14,7 @@ import urllib.request
 
 BASE = "http://localhost:8000"
 OPS = {"Content-Type": "application/json", "X-Ops-Key": "claims-ops-2026"}
-GAR = {"Content-Type": "application/json", "X-Garage-Key": "garage-2026",
-       "X-Garage-Id": "G-01"}
+GAR = {"Content-Type": "application/json", "X-Garage-Id": "G-01"}
 NOKEY = {"Content-Type": "application/json"}
 results = []
 
@@ -81,12 +80,14 @@ cid = c["claim_id"]
 check("1 claim files to MANUAL_REVIEW (payout above fast-track)",
       c.get("status") == "MANUAL_REVIEW", f"{c.get('status')} payable={c.get('estimated_payable_inr')}")
 
-# 2. garage endpoints are guarded; the ops-side request is open (demo mode)
+# 2. the portal is open (demo mode); X-Garage-Id scopes, it doesn't auth
 s, _ = call("/api/garage/jobs", headers=NOKEY)
-check("2a garage jobs without key -> 401", s == 401, str(s))
-s, _ = call("/api/garage/jobs", headers={"Content-Type": "application/json",
-                                         "X-Garage-Key": "garage-2026"})
-check("2b garage jobs without X-Garage-Id -> 401", s == 401, str(s))
+check("2a garage jobs open without key (demo)", s == 404, str(s))  # no id -> unknown garage
+s, r = call("/api/garage/jobs", headers={**GAR, "X-Garage-Id": "G-99"})
+check("2b unknown workshop -> 404 (scoping, not auth)", s == 404, str(s))
+s, g2 = call("/api/garage/jobs", headers={**GAR, "X-Garage-Id": "G-02"})
+check("2c valid workshop, no key -> 200 (open demo)",
+      s == 200 and g2.get("garage", {}).get("garage_id") == "G-02", str(s))
 # (2c) the ops-side request endpoint is open — proven in step 4 below,
 # which calls it without any special headers.
 

@@ -111,16 +111,15 @@ Resolves an NCB advisory (R6): the payout is smaller than the no-claim bonus the
 Sends a verified claim (docs checked) from MANUAL_REVIEW / SENIOR_REVIEW to a workshop for an itemised, at-market estimate. The claim moves to `GARAGE_ESTIMATE_PENDING` and appears in that garage's portal.
 
 #### `GET /api/garage/jobs` · `POST /api/garage/jobs/<id>/estimate` (garage)
-The workshop's worklist and estimate submission. Headers: `X-Garage-Key` (default `garage-2026`, override with `CLAIMDESK_GARAGE_KEY`) + `X-Garage-Id` — a workshop only ever sees its own jobs, and sees car + damage + the customer's estimate to price against, never payout/IDV/premium data. The estimate is itemised (`{"lines": [{"item", "part_type", "amount_inr"}], "note"}`); the engine re-runs Part A (depreciation, zero-dep, deductible) on these verified numbers, the claim returns to MANUAL_REVIEW, and a `REVIEW_FLAG` fires if the verified total differs from the customer's estimate by more than 20%.
+The workshop's worklist and estimate submission. Header `X-Garage-Id` scopes the view — a workshop only ever sees its own jobs, and sees car + damage + the customer's estimate to price against, never payout/IDV/premium data. The estimate is itemised (`{"lines": [{"item", "part_type", "amount_inr"}], "note"}`); the engine re-runs Part A (depreciation, zero-dep, deductible) on these verified numbers, the claim returns to MANUAL_REVIEW, and a `REVIEW_FLAG` fires if the verified total differs from the customer's estimate by more than 20%.
 
-#### Ops & garage authentication (demo mode)
-The ops app is **open by design** in this demo — anyone can click through the
-officer's workflow, which is the point of the demo. The garage portal keeps a
-light sign-in because it represents a *third party*: header `X-Garage-Key`
-(default `garage-2026`, override with `CLAIMDESK_GARAGE_KEY`) plus the
-workshop's own `X-Garage-Id`, so workshop G-01 only ever sees the cars sent
-to G-01. Two-factor claim tracking (`claim ID + policy number`) still
-protects every customer view and document upload.
+#### Authentication (demo mode)
+Both staff portals are **open by design** in this demo — anyone can click through
+the officer's and the workshop's workflows, which is the point of the demo. The
+garage portal has a workshop picker instead of a sign-in: the `X-Garage-Id`
+header scopes what it sees, so workshop G-01 only ever sees the cars sent to
+G-01. Two-factor claim tracking (`claim ID + policy number`) still protects
+every customer view and document upload.
 
 #### Status transitions
 Human status changes follow an allowed-transition map (`rules.TRANSITIONS`): e.g. `REJECT_RECOMMENDED` can go to `REJECTED`, `APPROVED` or `MANUAL_REVIEW`; terminal states (`REJECTED`, `SETTLED`, `AUTO_CLOSED`, `WITHDRAWN`) accept no further changes. Invalid moves get `409 invalid_transition`. Approving a claim overrides the engine's ₹0 (a human decision is the money): `approved_amount_inr` is set from the engine's stored breakdown.

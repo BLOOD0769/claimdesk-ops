@@ -29,21 +29,10 @@ def err(message, status=400, code="bad_request"):
     return jsonify({"error": {"code": code, "message": message}}), status
 
 
-# The garage portal is a third party: one shared access code (env
-# override) plus the garage's own identity header, so workshop G-01
-# only ever sees the cars sent to G-01. Same uniform-401 rule as the
-# ops guard: wrong code and unknown garage are indistinguishable.
-GARAGE_KEY = os.environ.get("CLAIMDESK_GARAGE_KEY", "garage-2026")
-
-
-def garage_guard():
-    """Check the shared garage access code. The garage's identity
-    (X-Garage-Id) is verified against the garages table inside each
-    endpoint's connection."""
-    if request.headers.get("X-Garage-Key", "") != GARAGE_KEY:
-        return err("Garage area — sign in with your garage access code.",
-                   401, "unauthorized")
-    return None
+# The garage portal is open in this demo too (same reasoning as ops:
+# judges click through it). X-Garage-Id is scoping, not auth — it
+# selects whose jobs the portal shows, so workshop G-01 still only
+# ever sees the cars sent to G-01.
 
 
 def parse_date(value, field):
@@ -246,11 +235,9 @@ def process_new_claim(conn, claim, policy, garage_network):
 @app.after_request
 def add_cors(resp):
     resp.headers["Access-Control-Allow-Origin"] = "*"
-    # X-Ops-Key / X-Garage-* must be preflight-approved or every guarded
-    # call from the ops/garage apps dies in the browser before it
-    # reaches Flask.
-    resp.headers["Access-Control-Allow-Headers"] = (
-        "Content-Type, X-Ops-Key, X-Garage-Key, X-Garage-Id")
+    # X-Garage-Id must be preflight-approved or the garage portal's
+    # calls die in the browser before they reach Flask.
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Garage-Id"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, OPTIONS"
     return resp
 
@@ -901,15 +888,15 @@ def request_garage_estimate(claim_id):
 
 
 def _garage_identity(conn):
-    """Validate the X-Garage-Id header against the garages table.
-    Returns (garage_row, error_response) — exactly one is None. Wrong
-    code and unknown garage return the same 401 (no oracle)."""
+    """Which workshop is asking? X-Garage-Id is scoping, not auth
+    (demo): it selects whose jobs the portal shows. A missing or
+    unknown id is a plain lookup failure — uniform 404, no oracle."""
     garage_id = (request.headers.get("X-Garage-Id") or "").strip()
     garage = conn.execute("SELECT * FROM garages WHERE garage_id = ?",
                           (garage_id,)).fetchone() if garage_id else None
     if garage is None:
-        return None, err("Garage area — sign in with your garage access code.",
-                         401, "unauthorized")
+        return None, err("No such garage — pick a workshop first.",
+                         404, "not_found")
     return garage, None
 
 
@@ -940,9 +927,6 @@ def _garage_job_dict(row):
 def garage_jobs():
     """The garage portal's worklist: cars sent to THIS garage for a
     verified estimate (status GARAGE_ESTIMATE_PENDING)."""
-    blocked = garage_guard()
-    if blocked:
-        return blocked
     with db.connect() as conn:
         garage, gerr = _garage_identity(conn)
         if gerr:
@@ -975,9 +959,6 @@ def garage_submit_estimate(claim_id):
     rules (depreciation by part type and car age, zero-dep, deductible)
     to THESE numbers, so the officer and the customer both see a payout
     grounded in the garage's real quote."""
-    blocked = garage_guard()
-    if blocked:
-        return blocked
     body = request.get_json(silent=True) or {}
     lines = body.get("lines") or []
     note = (body.get("note") or "").strip()

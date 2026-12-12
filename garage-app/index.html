@@ -4,32 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ClaimDesk Garage — repair estimates</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
-
-<!-- garage sign-in: pick your workshop + the shared access code -->
-<section class="gate" id="gate" hidden>
-  <form class="gate-card" id="gate-form">
-    <div class="brand" style="margin-bottom:14px">
-      <span class="brand-mark">CD</span>
-      <div>
-        <div class="brand-name">ClaimDesk <span class="gr-tag">Garage</span></div>
-        <div class="brand-sub">Partner workshop portal</div>
-      </div>
-    </div>
-    <label class="field">
-      <span>Your workshop</span>
-      <select id="gate-garage"></select>
-    </label>
-    <label class="field">
-      <span>Access code</span>
-      <input id="gate-key" type="password" placeholder="Enter the workshop access code" autocomplete="current-password" autofocus>
-    </label>
-    <button class="btn btn-primary" type="submit" style="width:100%">Sign in</button>
-    <p class="gate-error" id="gate-error" hidden>That code didn't match. Try again.</p>
-  </form>
-</section>
 
 <div id="app" hidden>
 <header class="topbar">
@@ -41,7 +18,11 @@
         <div class="brand-sub" id="gr-sub">Loading…</div>
       </div>
     </div>
-    <button class="btn btn-refresh" id="btn-refresh" type="button" title="Reload the job list">↻ Refresh</button>
+    <div class="topbar-tools">
+      <!-- demo mode: no sign-in — picking the workshop is scoping, not auth -->
+      <select id="gr-picker" class="gr-picker" title="Which workshop's queue you're viewing"></select>
+      <button class="btn btn-refresh" id="btn-refresh" type="button" title="Reload the job list">↻ Refresh</button>
+    </div>
   </div>
 </header>
 
@@ -70,6 +51,6 @@
 
 <div id="toast" class="toast" hidden></div>
 </div>
-<script src="app.js"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
