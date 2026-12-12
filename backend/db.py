@@ -62,7 +62,9 @@ CREATE TABLE IF NOT EXISTS claim_events (
     at        TEXT NOT NULL,
     actor     TEXT NOT NULL,            -- customer | ops | engine | sla | agent
     action    TEXT NOT NULL,            -- FILED | STATUS_CHANGED | NOTE_ADDED | DOCS_ADDED ...
-    detail    TEXT NOT NULL DEFAULT ''
+    detail    TEXT NOT NULL DEFAULT '', -- internal wording (ops app)
+    detail_public TEXT NOT NULL DEFAULT '' -- customer-safe wording (customer app);
+                                          -- empty = event is not shown to the customer
 );
 
 CREATE TABLE IF NOT EXISTS notes (
@@ -146,14 +148,15 @@ def _seed(conn):
         # Synthesize a readable history for seeded claims (display-only;
         # the claims table itself stays exactly the seed data).
         conn.execute(
-            "INSERT INTO claim_events (claim_id, at, actor, action, detail) VALUES (?,?,?,?,?)",
-            (c["claim_id"], c["reported_at"], "customer", "FILED", "Claim filed"),
+            "INSERT INTO claim_events (claim_id, at, actor, action, detail, detail_public) VALUES (?,?,?,?,?,?)",
+            (c["claim_id"], c["reported_at"], "customer", "FILED",
+             "Claim filed", "Claim filed"),
         )
         if c.get("status_updated_at"):
             conn.execute(
-                "INSERT INTO claim_events (claim_id, at, actor, action, detail) VALUES (?,?,?,?,?)",
+                "INSERT INTO claim_events (claim_id, at, actor, action, detail, detail_public) VALUES (?,?,?,?,?,?)",
                 (c["claim_id"], c["status_updated_at"], "ops", "STATUS_CHANGED",
-                 f"Status set to {c['status']}"),
+                 f"Status set to {c['status']}", f"Moved to {c['status']}"),
             )
     return today
 

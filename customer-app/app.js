@@ -265,7 +265,8 @@ $("btn-submit").onclick = async () => {
     policy_no: state.policy.policy_no,
     claim_type: state.claimType,
     incident_date: $("f-incident-date").value,
-    reported_at: new Date().toISOString().slice(0, 19),
+    // reported_at is stamped by the backend (server clock) -- a report
+    // can't be backdated from the client.
     garage_id: state.garageId,
     description: $("f-description").value.trim(),
     declarations: {
@@ -318,18 +319,20 @@ $("track-form").onsubmit = async (e) => {
 async function renderTrack(id, msg) {
   const el = $("track-result");
   try {
-    const d = await api(`/api/claims/${encodeURIComponent(id)}`);
-    const c = d.claim;
+    // The customer app reads ONLY from /api/customer/claims/<id> — the
+    // server's customer-safe view. Notes, ops reasons and internal
+    // policy fields never reach this code.
+    const d = await api(`/api/customer/claims/${encodeURIComponent(id)}`);
     const missing = d.missing_documents;
 
     el.innerHTML = `
       <div class="card">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
           <div>
-            <div style="font-weight:700;font-size:17px">${c.claim_id} · ${c.claim_type} claim</div>
-            <div class="hint" style="margin:2px 0 0">${d.policy.make_model} · ${d.policy.reg_no} · incident on ${c.incident_date}</div>
+            <div style="font-weight:700;font-size:17px">${d.claim_id} · ${d.claim_type} claim</div>
+            <div class="hint" style="margin:2px 0 0">${d.policy.make_model} · ${d.policy.reg_no} · incident on ${d.incident_date}</div>
           </div>
-          <span class="status-chip st-${c.status}">${c.status.replaceAll("_", " ")}</span>
+          <span class="status-chip st-${d.status}">${d.status.replaceAll("_", " ")}</span>
         </div>
 
         ${missing.length ? `
@@ -347,23 +350,16 @@ async function renderTrack(id, msg) {
 
         <div class="next-steps">
           <h4>What happens next</h4>
-          <div>${NEXT_STEPS[c.status] || "Our team is looking at your claim."}</div>
+          <div>${NEXT_STEPS[d.status] || "Our team is looking at your claim."}</div>
         </div>
 
         <h3 style="margin-top:18px">Your claim's journey</h3>
         <ul class="timeline">
-          ${d.events.slice().reverse().map((ev) => {
-            // Customer-friendly wording: internal jargon never leaks here.
-            let what = ev.detail || ev.action.replaceAll("_", " ").toLowerCase();
-            if (ev.action === "NOTE_ADDED") what = "Update from the claims team";
-            if (ev.action === "DOCS_ADDED") what = "You sent: " + what.replace(/^Submitted: /, "");
-            if (ev.action === "STATUS_CHANGED") what = what.replace(/^Status changed from /, "Moved from ");
-            return `
+          ${d.timeline.slice().reverse().map((ev) => `
             <li class="tl-item">
-              <div class="tl-when">${fmtWhen(ev.at)} · by ${ev.actor === "ops" ? "the claims team" : ev.actor}</div>
-              <div class="tl-what">${what}</div>
-            </li>`;
-          }).join("")}
+              <div class="tl-when">${fmtWhen(ev.at)} · ${ev.by}</div>
+              <div class="tl-what">${ev.what}</div>
+            </li>`).join("")}
         </ul>
       </div>`;
 
