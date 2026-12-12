@@ -124,6 +124,30 @@ cid2 = new_claim()  # fresh, no upload
 s, _, _, _ = req("GET", f"/api/claims/{cid2}/photo")
 check("12 no photo -> clean 404", s == 404, str(s))
 
+# ---- 13-16: identity-document photos (driving_licence, rc) — officer
+# only. A workshop asking for them gets the same 404 as a missing photo,
+# so a probing garage can't even tell whether one exists.
+cid3 = new_claim()
+s, _, _, r = req("POST", f"/api/claims/{cid3}/photo?kind=driving_licence",
+                 body=PNG, raw=True, headers={"Content-Type": "image/png"})
+check("13 licence photo upload accepted", s == 200 and r["photo"]["kind"] == "driving_licence", str(s))
+s, _, _, _ = req("POST", f"/api/claims/{cid3}/photo?kind=rc",
+                 body=JPEG, raw=True, headers={"Content-Type": "image/jpeg"})
+check("14 rc photo upload accepted", s == 200, str(s))
+s, body, _, _ = req("GET", f"/api/claims/{cid3}/photo?kind=driving_licence")
+ok_ops = s == 200 and body == PNG
+s, _, _, _ = req("GET", f"/api/claims/{cid3}/photo?kind=driving_licence",
+                 headers={"X-Garage-Id": "G-01"})
+s2, _, _, _ = req("GET", f"/api/claims/{cid3}/photo?kind=rc",
+                  headers={"X-Garage-Id": "G-01"})
+check("15 licence/rc: officer reads, ASSIGNED garage 404s both",
+      ok_ops and s == 404 and s2 == 404, f"ops={ok_ops} g1_dl={s} g1_rc={s2}")
+s, _, _, d = req("GET", f"/api/claims/{cid3}")
+check("16 ops detail carries doc_photos meta",
+      d["doc_photos"]["driving_licence"]["filename"] is not None
+      and d["doc_photos"]["rc"]["size_bytes"] == len(JPEG),
+      str(d.get("doc_photos"))[:80])
+
 print()
 fails = [r for r in results if not r]
 print(f"== {len(results) - len(fails)}/{len(results)} checks passed ==")

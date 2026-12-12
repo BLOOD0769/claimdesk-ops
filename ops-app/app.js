@@ -330,6 +330,27 @@ function renderDetail(d) {
     </div>
 
     <div class="d-section">
+      <h3>Identity documents <span class="qsub">(officer only — never shown to the workshop)</span></h3>
+      ${(() => {
+        const docs = d.doc_photos || {};
+        const cards = [
+          { kind: "driving_licence", label: "Driving licence", meta: docs.driving_licence },
+          { kind: "rc", label: "Vehicle RC", meta: docs.rc },
+        ];
+        const rendered = cards.map((k) => k.meta ? `
+          <div class="photo-row" style="margin-top:8px">
+            <a href="${API}/api/claims/${encodeURIComponent(c.claim_id)}/photo?kind=${k.kind}" target="_blank" title="Open full size">
+              <img class="damage-photo" src="${API}/api/claims/${encodeURIComponent(c.claim_id)}/photo?kind=${k.kind}"
+                   alt="${k.label} photo from the customer">
+            </a>
+            <span class="qsub">${k.label} (${k.meta.size_bytes < 1024 ? "<1 KB" : Math.round(k.meta.size_bytes / 1024) + " KB"}
+              · sent ${fmtWhen(k.meta.uploaded_at)}) — click to enlarge.</span>
+          </div>` : "").join("");
+        return rendered || `<p class="qsub" style="margin:4px 0">No licence/RC photos attached — the customer can still add them from their tracker.</p>`;
+      })()}
+    </div>
+
+    <div class="d-section">
       <h3>Documents</h3>
       <div class="doc-chips">${docsHtml}${extraHtml}</div>
       ${d.missing_documents.length

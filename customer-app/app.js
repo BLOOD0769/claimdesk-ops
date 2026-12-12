@@ -290,6 +290,22 @@ const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 let photoFile = null;
 let photoUrl = null;
 
+// Identity documents (licence, RC) ride the same validation but post
+// with kind=driving_licence / rc — the server shows those to the OFFICER
+// only, never to the workshop.
+const DOC_PHOTO_KINDS = [
+  { btn: "btn-dl-photo", input: "f-dl-photo", status: "dl-photo-status",
+    preview: "dl-photo-preview", kind: "driving_licence", label: "Licence",
+    done: "Licence photo attached ✓ — the claims officer can verify it; the workshop never sees identity documents.",
+    empty: "Optional — helps the officer verify the driver instantly." },
+  { btn: "btn-rc-photo", input: "f-rc-photo", status: "rc-photo-status",
+    preview: "rc-photo-preview", kind: "rc", label: "RC",
+    done: "RC photo attached ✓ — vehicle details verified by the officer; the workshop never sees identity documents.",
+    empty: "Optional — proves the vehicle details in one tap." },
+];
+const docPhotoFiles = {};   // kind -> File
+const docPhotoUrls = {};    // kind -> objectURL
+
 $("btn-photo").onclick = () => $("f-photo").click();
 $("f-photo").onchange = () => {
   const f = $("f-photo").files[0];
@@ -312,6 +328,42 @@ $("f-photo").onchange = () => {
   $("photo-status").textContent = `${f.name} attached ✓ — it goes to the reviewer and the workshop with your claim.`;
   $("btn-photo").textContent = "📷 Change photo";
 };
+
+for (const spec of DOC_PHOTO_KINDS) {
+  $(spec.btn).onclick = () => $(spec.input).click();
+  $(spec.input).onchange = () => {
+    const f = $(spec.input).files[0];
+    if (!f) return;
+    if (!PHOTO_TYPES.includes(f.type)) {
+      toast("Please pick a JPEG, PNG, WebP or GIF photo.");
+      $(spec.input).value = "";
+      return;
+    }
+    if (f.size > PHOTO_MAX) {
+      toast("That photo is over 5 MB — pick a smaller one.");
+      $(spec.input).value = "";
+      return;
+    }
+    docPhotoFiles[spec.kind] = f;
+    if (docPhotoUrls[spec.kind]) URL.revokeObjectURL(docPhotoUrls[spec.kind]);
+    docPhotoUrls[spec.kind] = URL.createObjectURL(f);
+    $(spec.preview).src = docPhotoUrls[spec.kind];
+    $(spec.preview).hidden = false;
+    $(spec.status).textContent = `${f.name} attached ✓`;
+    $(spec.btn).textContent = `🪪 Change ${spec.label.toLowerCase()} photo`;
+  };
+}
+
+function resetDocPhotos() {
+  for (const spec of DOC_PHOTO_KINDS) {
+    docPhotoFiles[spec.kind] = null;
+    if (docPhotoUrls[spec.kind]) { URL.revokeObjectURL(docPhotoUrls[spec.kind]); docPhotoUrls[spec.kind] = null; }
+    $(spec.preview).hidden = true;
+    $(spec.input).value = "";
+    $(spec.status).textContent = spec.empty;
+    $(spec.btn).textContent = spec.kind === "rc" ? "🚗 Add RC photo" : "🪪 Add licence photo";
+  }
+}
 
 /* ---------------- submit ---------------- */
 
@@ -358,20 +410,36 @@ $("btn-submit").onclick = async () => {
 
   try {
     const resp = await api("/api/claims", { method: "POST", body });
-    // Photo (if picked) rides along after the claim exists — a failed
-    // upload never blocks the filing, we just say so.
+    // Photos (if picked) ride along after the claim exists — a failed
+    // upload never blocks the filing, we just say so. The damage photo
+    // goes to reviewer + workshop; licence/RC photos are for the
+    // officer's verification only (enforced server-side).
     let photoNote = "";
+    const uploadPhoto = async (file, kind) => {
+      const pr = await fetch(`${API}/api/claims/${encodeURIComponent(resp.claim_id)}/photo?filename=${encodeURIComponent(file.name)}&kind=${kind}`, {
+        method: "POST",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      if (!pr.ok) throw new Error((await pr.json()).error?.message || "upload failed");
+    };
     if (photoFile) {
       try {
-        const pr = await fetch(`${API}/api/claims/${encodeURIComponent(resp.claim_id)}/photo?filename=${encodeURIComponent(photoFile.name)}`, {
-          method: "POST",
-          headers: { "Content-Type": photoFile.type },
-          body: photoFile,
-        });
-        if (!pr.ok) throw new Error((await pr.json()).error?.message || "upload failed");
+        await uploadPhoto(photoFile, "damage");
         photoNote = " Your damage photo is attached — the reviewer and the workshop can see it.";
       } catch (pe) {
-        photoNote = ` (Photo couldn't be attached: ${pe.message}. You can track the claim regardless.)`;
+        photoNote = ` (Damage photo couldn't be attached: ${pe.message}. You can track the claim regardless.)`;
+      }
+    }
+    let docNote = "";
+    for (const spec of DOC_PHOTO_KINDS) {
+      const file = docPhotoFiles[spec.kind];
+      if (!file) continue;
+      try {
+        await uploadPhoto(file, spec.kind);
+        docNote += ` ${spec.label} photo attached for the officer's verification.`;
+      } catch (pe) {
+        docNote += ` (${spec.label} photo couldn't be attached: ${pe.message}.)`;
       }
     }
     // Pull the customer-safe view (two-factor: we know both values) so
@@ -380,13 +448,13 @@ $("btn-submit").onclick = async () => {
     try {
       detail = await api(`/api/customer/claims/${encodeURIComponent(resp.claim_id)}?policy_no=${encodeURIComponent(state.policy.policy_no)}`);
     } catch {}
-    showSuccess(resp, detail, photoNote);
+    showSuccess(resp, detail, photoNote, docNote);
   } catch (e) {
     toast(e.message);
   }
 };
 
-function showSuccess(resp, detail, photoNote = "") {
+function showSuccess(resp, detail, photoNote = "", docNote = "") {
   document.querySelector(".card").hidden = true;
   document.querySelector(".steps").hidden = true;
   $("success-card").hidden = false;
@@ -406,15 +474,16 @@ function showSuccess(resp, detail, photoNote = "") {
   } else {
     next = `Next: our team reviews the claim. You'll see every update on the tracker.${payout}`;
   }
-  $("success-next").innerHTML = next + photoNote;
-  // The photo (if any) was consumed with this filing — reset the picker
-  // for the next claim.
+  $("success-next").innerHTML = next + photoNote + docNote;
+  // The photos (if any) were consumed with this filing — reset the
+  // pickers for the next claim.
   photoFile = null;
   if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = null; }
   $("photo-preview").hidden = true;
   $("f-photo").value = "";
   $("photo-status").textContent = "Optional, but a clear photo of the damage helps the reviewer and the workshop price it right.";
   $("btn-photo").textContent = "📷 Add photo";
+  resetDocPhotos();
   $("btn-track-now").onclick = () => {
     switchTab("track");
     $("track-id").value = resp.claim_id;

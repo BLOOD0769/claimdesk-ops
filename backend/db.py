@@ -34,12 +34,14 @@ CREATE TABLE IF NOT EXISTS policies (
 );
 
 CREATE TABLE IF NOT EXISTS claim_photos (
-    claim_id      TEXT PRIMARY KEY REFERENCES claims(claim_id),
+    claim_id      TEXT NOT NULL REFERENCES claims(claim_id),
+    kind          TEXT NOT NULL DEFAULT 'damage',
     filename      TEXT NOT NULL,
     content_type  TEXT NOT NULL,
     size_bytes    INTEGER NOT NULL,
     data          BLOB NOT NULL,
-    uploaded_at   TEXT NOT NULL
+    uploaded_at   TEXT NOT NULL,
+    PRIMARY KEY (claim_id, kind)
 );
 
 CREATE TABLE IF NOT EXISTS garages (
@@ -261,6 +263,14 @@ def _migrate(conn):
     have = {r[1] for r in conn.execute("PRAGMA table_info(claims)")}
     if "garage_request" not in have:
         conn.execute("ALTER TABLE claims ADD COLUMN garage_request TEXT")
+    # claim_photos gained the `kind` column (damage / driving_licence /
+    # rc) with a composite key. An old single-photo table can't be
+    # ALTERed into that — drop it and let the new schema recreate.
+    # Photos are reproducible demo state (a reset wipes them anyway),
+    # so losing pre-upgrade uploads is acceptable.
+    photo_cols = {r[1] for r in conn.execute("PRAGMA table_info(claim_photos)")}
+    if photo_cols and "kind" not in photo_cols:
+        conn.execute("DROP TABLE claim_photos")
 
 
 def next_claim_id(conn):

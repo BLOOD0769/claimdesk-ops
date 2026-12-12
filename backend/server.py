@@ -558,6 +558,10 @@ def claim_detail(claim_id):
             "events": events,
             "notes": note_rows,
             "photo": _photo_meta(conn, claim_id),
+            "doc_photos": {
+                "driving_licence": _photo_meta(conn, claim_id, "driving_licence"),
+                "rc": _photo_meta(conn, claim_id, "rc"),
+            },
         })
 
 
@@ -586,18 +590,35 @@ def sniff_image(data):
     return None
 
 
-def _photo_meta(conn, claim_id):
+def _photo_meta(conn, claim_id, kind="damage"):
     row = conn.execute(
         "SELECT filename, content_type, size_bytes, uploaded_at"
-        " FROM claim_photos WHERE claim_id = ?", (claim_id,)).fetchone()
+        " FROM claim_photos WHERE claim_id = ? AND kind = ?",
+        (claim_id, kind)).fetchone()
     return dict(row) if row else None
+
+
+# Photo kinds: the damage photo goes to officer AND workshop; the
+# licence and RC photos are identity documents for the OFFICER only —
+# a workshop verifying a repair quote has no business with them.
+PHOTO_KINDS = {
+    "damage": "Damage photo",
+    "driving_licence": "Driving licence photo",
+    "rc": "Vehicle RC photo",
+}
+OFFICER_ONLY_KINDS = {"driving_licence", "rc"}
 
 
 @app.post("/api/claims/<claim_id>/photo")
 def upload_photo(claim_id):
-    """Customer attaches a photo of the damage (optional, nagged).
-    Accepted: real JPEG/PNG/WebP/GIF by magic bytes, <= 5 MB. Stored in
-    SQLite so a reset wipes it with everything else."""
+    """Customer attaches a photo: kind=damage (default) | driving_licence
+    | rc — one per kind, re-upload replaces. Accepted: real
+    JPEG/PNG/WebP/GIF by magic bytes, <= 5 MB. Stored in SQLite so a
+    reset wipes it with everything else."""
+    kind = (request.args.get("kind") or "damage").strip()
+    if kind not in PHOTO_KINDS:
+        return err("Unknown photo kind. Use one of: " + ", ".join(PHOTO_KINDS),
+                   400, "bad_request")
     raw = request.get_data() or b""
     if not raw:
         return err("No photo data received.", 400, "bad_request")
@@ -608,39 +629,52 @@ def upload_photo(claim_id):
     if ctype is None:
         return err("That file isn't a photo we can read (JPEG, PNG, WebP or GIF).",
                    400, "unsupported_media_type")
+    default_name = kind + "-photo"
     filename = (request.headers.get("X-Filename")
-                or request.args.get("filename") or "damage-photo").strip()[:120]
+                or request.args.get("filename") or default_name).strip()[:120]
     with db.connect() as conn:
         row = conn.execute("SELECT claim_id FROM claims WHERE claim_id = ?",
                            (claim_id,)).fetchone()
         if row is None:
             return err(f"No claim with id {claim_id}.", 404, "not_found")
         conn.execute(
-            """INSERT INTO claim_photos (claim_id, filename, content_type,
+            """INSERT INTO claim_photos (claim_id, kind, filename, content_type,
                                          size_bytes, data, uploaded_at)
-               VALUES (?, ?, ?, ?, ?, ?)
-               ON CONFLICT(claim_id) DO UPDATE SET
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(claim_id, kind) DO UPDATE SET
                  filename=excluded.filename, content_type=excluded.content_type,
                  size_bytes=excluded.size_bytes, data=excluded.data,
                  uploaded_at=excluded.uploaded_at""",
-            (claim_id, filename, ctype, len(raw), raw, now_str()))
+            (claim_id, kind, filename, ctype, len(raw), raw, now_str()))
         add_event(conn, claim_id, "customer", "PHOTO_ADDED",
-                  "Damage photo attached to the claim.")
+                  f"{PHOTO_KINDS[kind]} attached to the claim.")
     return jsonify({"ok": True, "photo": {
-        "filename": filename, "content_type": ctype, "size_bytes": len(raw)}})
+        "kind": kind, "filename": filename, "content_type": ctype,
+        "size_bytes": len(raw)}})
 
 
 @app.get("/api/claims/<claim_id>/photo")
 def serve_photo(claim_id):
-    """Ops (open, like the rest of the ops surface) and the named garage
-    (X-Garage-Id must scope the job) read the damage photo here."""
+    """Ops (open, like the rest of the ops surface) reads any kind; the
+    named garage (X-Garage-Id must scope the job) reads ONLY the damage
+    photo — licence/RC identity documents answer 404 to a workshop, the
+    same uniform wording as a missing photo, so a probing garage can't
+    even tell whether one exists."""
+    kind = (request.args.get("kind") or "damage").strip()
+    if kind not in PHOTO_KINDS:
+        return err("Unknown photo kind. Use one of: " + ", ".join(PHOTO_KINDS),
+                   400, "bad_request")
     with db.connect() as conn:
+        garage_id = (request.headers.get("X-Garage-Id") or "").strip()
+        if garage_id and kind in OFFICER_ONLY_KINDS:
+            # A workshop asking for an identity document: same answer as
+            # "no photo", regardless of whether one exists.
+            return err("No photo on this claim.", 404, "not_found")
         row = conn.execute(
-            "SELECT content_type, data FROM claim_photos WHERE claim_id = ?",
-            (claim_id,)).fetchone()
+            "SELECT content_type, data FROM claim_photos WHERE claim_id = ? AND kind = ?",
+            (claim_id, kind)).fetchone()
         if row is None:
             return err("No photo on this claim.", 404, "not_found")
-        garage_id = (request.headers.get("X-Garage-Id") or "").strip()
         if garage_id:
             owner = conn.execute("SELECT garage_id FROM claims WHERE claim_id = ?",
                                  (claim_id,)).fetchone()

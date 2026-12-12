@@ -138,6 +138,20 @@
           <span class="hint" id="photo-status">Optional, but a clear photo of the damage helps the reviewer and the workshop price it right.</span>
         </div>
         <img id="photo-preview" class="photo-preview" alt="Damage preview" hidden>
+
+        <h3>Driving licence &amp; vehicle RC photos <span class="qsub">(for the claims officer's verification — never shared with the workshop)</span></h3>
+        <input type="file" id="f-dl-photo" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+        <input type="file" id="f-rc-photo" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+        <div class="photo-row">
+          <button class="btn btn-ghost" id="btn-dl-photo" type="button">🪪 Add licence photo</button>
+          <span class="hint" id="dl-photo-status">Optional — helps the officer verify the driver instantly.</span>
+        </div>
+        <img id="dl-photo-preview" class="photo-preview" alt="Driving licence preview" hidden>
+        <div class="photo-row">
+          <button class="btn btn-ghost" id="btn-rc-photo" type="button">🚗 Add RC photo</button>
+          <span class="hint" id="rc-photo-status">Optional — proves the vehicle details in one tap.</span>
+        </div>
+        <img id="rc-photo-preview" class="photo-preview" alt="RC preview" hidden>
       </div>
 
       <div class="wizard-nav">
@@ -221,6 +235,6 @@
 <footer class="foot">ClaimDesk · synthetic demo data · everything here is a friendly human away if you're stuck</footer>
 
 <div id="toast" class="toast" hidden></div>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
