@@ -1,6 +1,11 @@
 /* ClaimDesk garage portal — same family as the ops workbench, workshop
    amber instead of ops blue. Dense, calm, phone-friendly. */
 
+/* The hidden attribute must always win over component display values —
+   without this, .drawer's `display: flex` overrides the browser's
+   default [hidden] rule and the drawer can never be closed. */
+[hidden] { display: none !important; }
+
 /* ---------- topbar tools (workshop picker; demo mode = no sign-in) ---------- */
 .topbar-tools { display: flex; align-items: center; gap: 8px; }
 .gr-picker {
