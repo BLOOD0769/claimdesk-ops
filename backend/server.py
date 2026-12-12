@@ -673,6 +673,38 @@ def add_documents(claim_id):
                   "Submitted: " + ", ".join(added),
                   "You sent: " + ", ".join(added))
         missing = rules.missing_documents(row["claim_type"], submitted)
+
+        # Docs complete on a DOCS_PENDING claim -> re-triage. R1/R2 were
+        # already clean when it first landed in DOCS_PENDING, and R3 now
+        # passes, so the claim resumes at R4 with the same payout, flags
+        # and declarations. (A DOCS_PENDING claim the engine never saw —
+        # seeded ones — stays put for ops to move.)
+        claim = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
+        if not missing and claim["status"] == "DOCS_PENDING" and claim["payout_breakdown"]:
+            policy = conn.execute("SELECT * FROM policies WHERE policy_no = ?",
+                                  (claim["policy_no"],)).fetchone()
+            garage = conn.execute("SELECT network FROM garages WHERE garage_id = ?",
+                                  (claim["garage_id"],)).fetchone()
+            breakdown = json.loads(claim["payout_breakdown"])
+            payable = breakdown["estimated_payable_inr"]
+            status, extra_flags, reason = triage(
+                dict(policy), claim["incident_date"],
+                json.loads(claim["declarations"]), claim["claim_type"],
+                [], json.loads(claim["flags"] or "[]"), payable,
+                bool(garage and garage["network"]))
+            if extra_flags:
+                merged = json.loads(claim["flags"] or "[]")
+                merged += [f for f in extra_flags if f not in merged]
+                conn.execute("UPDATE claims SET flags = ? WHERE claim_id = ?",
+                             (json.dumps(merged), claim_id))
+            conn.execute(
+                "UPDATE claims SET status = ?, status_updated_at = ? WHERE claim_id = ?",
+                (status, now_str(), claim_id))
+            template = CONTRACT_TEMPLATES.get(status)
+            if template:
+                add_notification(conn, claim_id, template)
+            add_event(conn, claim_id, "engine", "TRIAGED", reason,
+                      PUBLIC_ENGINE_WORDING.get(status, ""))
     return jsonify({"ok": True, "documents_submitted": submitted, "missing_documents": missing})
 
 
