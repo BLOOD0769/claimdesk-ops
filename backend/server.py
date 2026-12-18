@@ -1,14 +1,22 @@
-"""ClaimDesk backend API -- the single brain both apps talk to.
+"""ClaimDesk backend API -- shared by the customer, ops, and garage portals.
 
 Run directly (python backend/server.py) or via run.py. Port 8000.
 The three contract endpoints (POST /api/admin/reset, POST /api/claims,
 POST /api/admin/run-sla) are what the judges' check_practice.py calls.
 """
+import asyncio
 import json
+import logging
 import os
+from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import Annotated, Any
 
-from flask import Flask, jsonify, request
+from fastapi import Body, FastAPI, Header, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 import clock
 import db
@@ -21,14 +29,78 @@ from engine.flags import compute_flags
 from engine.payout import compute_payout
 from engine.triage import FAST_TRACK_LIMIT_INR
 from engine.triage import triage
+from schemas import ApiError, ClaimSubmission, FiledClaim, SlaRequest, SlaResult
 
-app = Flask(__name__)
+logger = logging.getLogger(__name__)
+JsonBody = Annotated[dict[str, Any] | None, Body()]
+
+
+def run_sla(now):
+    with db.connect(write=True) as conn:
+        return engine_sla.run_sla(conn, now)
+
+
+async def schedule_sla(interval_seconds, stop):
+    while True:
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=interval_seconds)
+            return
+        except asyncio.TimeoutError:
+            pass
+
+        now = now_str()
+        try:
+            actions = await run_in_threadpool(run_sla, now)
+            if actions:
+                logger.info("SLA actions at %s: %s", now, actions)
+        except Exception:
+            logger.exception("Scheduled SLA job failed")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    await run_in_threadpool(db.init_db)
+    interval_hours = float(os.environ.get("CLAIMDESK_SLA_INTERVAL", "6"))
+    if interval_hours <= 0:
+        yield
+        return
+
+    stop = asyncio.Event()
+    task = asyncio.create_task(schedule_sla(interval_hours * 3600, stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
+
+
+app = FastAPI(
+    title="ClaimDesk API",
+    lifespan=lifespan,
+    responses={"4XX": {"model": ApiError, "description": "Invalid request or claim action"}},
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "HEAD", "POST", "PATCH", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Garage-Id", "X-Filename"],
+)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_request, exc):
+    issue = exc.errors()[0]
+    if issue["type"] == "json_invalid":
+        return err("Send a valid JSON object.")
+    field = ".".join(str(part) for part in issue["loc"] if part != "body")
+    return err(f"{field or 'Request body'}: {issue['msg']}")
+
 
 # ---------------------------------------------------------------- helpers
 
 
 def err(message, status=400, code="bad_request"):
-    return jsonify({"error": {"code": code, "message": message}}), status
+    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
 
 
 # The garage portal is open in this demo too (same reasoning as ops:
@@ -236,19 +308,6 @@ def process_new_claim(conn, claim, policy, garage_network):
     return status, all_flags, payable
 
 
-# ---------------------------------------------------------------- CORS
-
-@app.after_request
-def add_cors(resp):
-    resp.headers["Access-Control-Allow-Origin"] = "*"
-    # X-Garage-Id and X-Filename must be preflight-approved or the
-    # garage portal's calls / the customer photo upload die in the
-    # browser before they reach Flask.
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, X-Garage-Id, X-Filename"
-    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, OPTIONS"
-    return resp
-
-
 # ---------------------------------------------------------------- meta
 
 
@@ -256,18 +315,16 @@ def add_cors(resp):
 def health():
     with db.connect() as conn:
         count = conn.execute("SELECT COUNT(*) FROM claims").fetchone()[0]
-    return jsonify({"ok": True, "claims": count, "today": today_str()})
+    return {"ok": True, "claims": count, "today": today_str()}
 
 
 @app.get("/")
 def index():
     """Friendly landing for anyone who opens the API root in a browser —
-    the API itself has no HTML pages; the three apps live on their own
-    ports. (This exists because a bare Flask 404 at / looked like the
-    whole backend was broken.)"""
-    return jsonify({
+    the three portals live on their own ports and API docs are at /docs."""
+    return {
         "service": "ClaimDesk backend API",
-        "docs": "See README.md for the full endpoint list.",
+        "docs": "/docs",
         "apps": {
             "customer": "http://localhost:3000",
             "ops": "http://localhost:3001",
@@ -279,28 +336,28 @@ def index():
             "GET /api/claims/<id>",
             "GET /api/garages",
         ],
-    })
+    }
 
 
 @app.get("/api/meta")
 def meta():
-    return jsonify({
+    return {
         "statuses": rules.STATUSES,
         "claim_types": rules.CLAIM_TYPES,
         "part_types": rules.PART_TYPES,
         "causes": rules.CAUSES,
         "doc_codes": rules.DOC_CODES,
         "required_documents": rules.REQUIRED_DOCS,
-    })
+    }
 
 
 # ---------------------------------------------------------------- reference data
 
 
 @app.get("/api/policies")
-def lookup_policy():
-    policy_no = (request.args.get("policy_no") or "").strip().upper()
-    reg_no = (request.args.get("reg_no") or "").strip().upper()
+def lookup_policy(policy_no: str = "", reg_no: str = ""):
+    policy_no = policy_no.strip().upper()
+    reg_no = reg_no.strip().upper()
     if not policy_no or not reg_no:
         return err("Give both policy_no and reg_no.")
     with db.connect() as conn:
@@ -313,7 +370,7 @@ def lookup_policy():
                 "Check them against your policy document.", 404, "not_found")
         p = dict(row)
         p["zero_dep_addon"] = bool(p["zero_dep_addon"])
-        return jsonify({"policy": p})
+        return {"policy": p}
 
 
 @app.get("/api/garages")
@@ -321,7 +378,7 @@ def garages():
     with db.connect() as conn:
         rows = conn.execute("SELECT * FROM garages ORDER BY city, name").fetchall()
     out = [dict(r) | {"network": bool(r["network"])} for r in rows]
-    return jsonify({"garages": out})
+    return {"garages": out}
 
 
 # ---------------------------------------------------------------- contract endpoints
@@ -330,13 +387,12 @@ def garages():
 @app.post("/api/admin/reset")
 def reset():
     db.init_db(force=True)
-    return jsonify({"ok": True})
+    return {"ok": True}
 
 
-@app.post("/api/claims")
-def file_claim():
-    body = request.get_json(silent=True) or {}
-    return _file_claim_core(body)
+@app.post("/api/claims", status_code=201, response_model=FiledClaim)
+def file_claim(body: ClaimSubmission | None = None):
+    return _file_claim_core(body.model_dump(exclude_unset=True) if body else {})
 
 
 def _file_claim_core(body):
@@ -377,12 +433,9 @@ def _file_claim_core(body):
                 raise ValueError("Each estimate line needs an item and a valid part_type.")
             if not isinstance(line.get("amount_inr"), (int, float)) or line["amount_inr"] < 0:
                 raise ValueError("Each estimate line needs a positive amount_inr.")
-        # reported_at: the contract honours a caller-supplied value (the
-        # judges' fixture claims carry one), but it must be sane. Our own
-        # customer app sends nothing -- the server stamps it, so a report
-        # can't be backdated from the outside. The future check anchors to
-        # the dataset's day, like every other validation.
-        reported_at = body.get("reported_at") or now_str()
+        # Keep the report date in the demo's dataset so filing and late
+        # intimation rules still work after the fixture date has passed.
+        reported_at = body.get("reported_at") or clock.report_now_str()
         try:
             reported = datetime.strptime(reported_at, "%Y-%m-%dT%H:%M:%S")
         except (TypeError, ValueError):
@@ -392,7 +445,7 @@ def _file_claim_core(body):
     except ValueError as e:
         return err(str(e))
 
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         policy = conn.execute(
             "SELECT * FROM policies WHERE UPPER(policy_no) = ?",
             (body["policy_no"].strip().upper(),)).fetchone()
@@ -441,22 +494,19 @@ def _file_claim_core(body):
         claim = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
         process_new_claim(conn, claim, policy, bool(garage["network"]))
         claim = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
-        return jsonify(contract_response(conn, claim)), 201
+        return contract_response(conn, claim)
 
 
-@app.post("/api/admin/run-sla")
-def run_sla_endpoint():
+@app.post("/api/admin/run-sla", response_model=SlaResult)
+def run_sla_endpoint(body: SlaRequest | None = None):
     """B5 on demand: apply S1-S3 as of the given `now`. Deterministic —
     the same now always produces the same actions."""
-    body = request.get_json(silent=True) or {}
-    now = body.get("now") or now_str()
+    now = (body.now if body else None) or now_str()
     try:
         datetime.strptime(now, "%Y-%m-%dT%H:%M:%S")
     except (TypeError, ValueError):
         return err("now must look like 2026-12-12T18:00:00.")
-    with db.connect() as conn:
-        actions = engine_sla.run_sla(conn, now)
-    return jsonify({"actions": actions})
+    return {"actions": run_sla(now)}
 
 
 # ---------------------------------------------------------------- queue + detail
@@ -471,11 +521,14 @@ SORTS = {
 
 
 @app.get("/api/claims")
-def list_claims():
-    status = (request.args.get("status") or "").strip()
-    claim_type = (request.args.get("type") or "").strip()
-    q = (request.args.get("q") or "").strip()
-    sort = SORTS.get(request.args.get("sort") or "newest", SORTS["newest"])
+def list_claims(
+    status: str = "",
+    claim_type: Annotated[str, Query(alias="type")] = "",
+    q: str = "",
+    sort: str = "newest",
+):
+    status, claim_type, q = status.strip(), claim_type.strip(), q.strip()
+    sort_sql = SORTS.get(sort, SORTS["newest"])
 
     sql = """SELECT c.*, p.holder_first_name, p.make_model, p.reg_no, p.city AS policy_city,
                     g.name AS garage_name, g.network AS garage_network
@@ -496,7 +549,7 @@ def list_claims():
         params += [like, like, like, like]
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
-    sql += f" ORDER BY {sort}"
+    sql += f" ORDER BY {sort_sql}"
 
     with db.connect() as conn:
         rows = conn.execute(sql, params).fetchall()
@@ -513,11 +566,11 @@ def list_claims():
                     r["claim_type"], json.loads(r["documents_submitted"])),
             }
             out.append(d)
-    return jsonify({"claims": out, "count": len(out)})
+    return {"claims": out, "count": len(out)}
 
 
-@app.get("/api/claims/<claim_id>")
-def claim_detail(claim_id):
+@app.get("/api/claims/{claim_id}")
+def claim_detail(claim_id: str):
     with db.connect() as conn:
         row = conn.execute(
             """SELECT c.*, p.holder_first_name, p.city AS policy_city, p.make_model,
@@ -548,7 +601,7 @@ def claim_detail(claim_id):
         garage = {"garage_id": row["garage_id"], "name": row["garage_name"],
                   "city": row["garage_city"], "network": bool(row["garage_network"])}
         claim = claim_row_to_dict(row)
-        return jsonify({
+        return {
             "claim": claim,
             "policy": policy,
             "garage": garage,
@@ -566,7 +619,7 @@ def claim_detail(claim_id):
                 "driving_licence": _photo_meta(conn, claim_id, "driving_licence"),
                 "rc": _photo_meta(conn, claim_id, "rc"),
             },
-        })
+        }
 
 
 # ---------------------------------------------------------------- damage photo
@@ -613,30 +666,50 @@ PHOTO_KINDS = {
 OFFICER_ONLY_KINDS = {"driving_licence", "rc"}
 
 
-@app.post("/api/claims/<claim_id>/photo")
-def upload_photo(claim_id):
+@app.post(
+    "/api/claims/{claim_id}/photo",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            },
+        },
+    },
+)
+async def upload_photo(
+    claim_id: str,
+    request: Request,
+    kind: str = "damage",
+    filename: str = "",
+    upload_filename: Annotated[str, Header(alias="X-Filename")] = "",
+):
     """Customer attaches a photo: kind=damage (default) | driving_licence
     | rc — one per kind, re-upload replaces. Accepted: real
     JPEG/PNG/WebP/GIF by magic bytes, <= 5 MB. Stored in SQLite so a
     reset wipes it with everything else."""
-    kind = (request.args.get("kind") or "damage").strip()
+    kind = (kind or "damage").strip()
     if kind not in PHOTO_KINDS:
         return err("Unknown photo kind. Use one of: " + ", ".join(PHOTO_KINDS),
                    400, "bad_request")
-    raw = request.get_data() or b""
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > MAX_PHOTO_BYTES:
+            return err("Photo is over the 5 MB limit — pick a smaller one.",
+                       413, "too_large")
+        raw.extend(chunk)
     if not raw:
         return err("No photo data received.", 400, "bad_request")
-    if len(raw) > MAX_PHOTO_BYTES:
-        return err("Photo is over the 5 MB limit — pick a smaller one.",
-                   413, "too_large")
     ctype = sniff_image(raw)
     if ctype is None:
         return err("That file isn't a photo we can read (JPEG, PNG, WebP or GIF).",
                    400, "unsupported_media_type")
-    default_name = kind + "-photo"
-    filename = (request.headers.get("X-Filename")
-                or request.args.get("filename") or default_name).strip()[:120]
-    with db.connect() as conn:
+    filename = (upload_filename or filename or f"{kind}-photo").strip()[:120]
+    return await run_in_threadpool(store_photo, claim_id, kind, filename, ctype, bytes(raw))
+
+
+def store_photo(claim_id, kind, filename, ctype, raw):
+    with db.connect(write=True) as conn:
         row = conn.execute("SELECT claim_id FROM claims WHERE claim_id = ?",
                            (claim_id,)).fetchone()
         if row is None:
@@ -652,24 +725,40 @@ def upload_photo(claim_id):
             (claim_id, kind, filename, ctype, len(raw), raw, now_str()))
         add_event(conn, claim_id, "customer", "PHOTO_ADDED",
                   f"{PHOTO_KINDS[kind]} attached to the claim.")
-    return jsonify({"ok": True, "photo": {
+    return {"ok": True, "photo": {
         "kind": kind, "filename": filename, "content_type": ctype,
-        "size_bytes": len(raw)}})
+        "size_bytes": len(raw)}}
 
 
-@app.get("/api/claims/<claim_id>/photo")
-def serve_photo(claim_id):
+@app.get(
+    "/api/claims/{claim_id}/photo",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Photo bytes",
+            "content": {
+                f"image/{kind}": {"schema": {"type": "string", "format": "binary"}}
+                for kind in ("jpeg", "png", "webp", "gif")
+            },
+        },
+    },
+)
+def serve_photo(
+    claim_id: str,
+    kind: str = "damage",
+    garage_id: Annotated[str, Header(alias="X-Garage-Id")] = "",
+):
     """Ops (open, like the rest of the ops surface) reads any kind; the
     named garage (X-Garage-Id must scope the job) reads ONLY the damage
     photo — licence/RC identity documents answer 404 to a workshop, the
     same uniform wording as a missing photo, so a probing garage can't
     even tell whether one exists."""
-    kind = (request.args.get("kind") or "damage").strip()
+    kind = (kind or "damage").strip()
     if kind not in PHOTO_KINDS:
         return err("Unknown photo kind. Use one of: " + ", ".join(PHOTO_KINDS),
                    400, "bad_request")
     with db.connect() as conn:
-        garage_id = (request.headers.get("X-Garage-Id") or "").strip()
+        garage_id = garage_id.strip()
         if garage_id and kind in OFFICER_ONLY_KINDS:
             # A workshop asking for an identity document: same answer as
             # "no photo", regardless of whether one exists.
@@ -685,13 +774,12 @@ def serve_photo(claim_id):
             if owner is None or owner["garage_id"] != garage_id:
                 return err("No such garage — pick a workshop first.",
                            404, "not_found")
-    resp = app.response_class(row["data"], mimetype=row["content_type"])
-    resp.headers["Cache-Control"] = "no-store"
-    return resp
+    return Response(row["data"], media_type=row["content_type"],
+                    headers={"Cache-Control": "no-store"})
 
 
-@app.get("/api/claims/<claim_id>/timeline")
-def claim_timeline(claim_id):
+@app.get("/api/claims/{claim_id}/timeline")
+def claim_timeline(claim_id: str):
     with db.connect() as conn:
         row = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
         if row is None:
@@ -699,7 +787,7 @@ def claim_timeline(claim_id):
         events = [dict(e) for e in conn.execute(
             "SELECT at, actor, action, detail FROM claim_events WHERE claim_id = ? ORDER BY id",
             (claim_id,))]
-    return jsonify({"claim_id": claim_id, "status": row["status"], "events": events})
+    return {"claim_id": claim_id, "status": row["status"], "events": events}
 
 
 # ---------------------------------------------------------------- customer view
@@ -725,8 +813,8 @@ def customer_timeline(conn, claim_id):
              "by": ACTOR_PUBLIC.get(r["actor"], "the claims team")} for r in rows]
 
 
-@app.get("/api/customer/claims/<claim_id>")
-def customer_claim(claim_id):
+@app.get("/api/customer/claims/{claim_id}")
+def customer_claim(claim_id: str, policy_no: str = ""):
     """The customer app's read view. Two factors are required: the claim
     ID *and* the policy number it was filed under -- claim IDs run in an
     unbroken sequence, so a lone ID would let anyone walk CL-0101,
@@ -734,7 +822,7 @@ def customer_claim(claim_id):
     customer needs: status, claim basics, vehicle, documents and a
     safe-worded timeline. No notes, no ops reasons, no premium/NCB/IDV
     or other internal policy fields."""
-    policy_no = (request.args.get("policy_no") or "").strip().upper()
+    policy_no = policy_no.strip().upper()
     if not policy_no:
         return err("Add the policy number: ?policy_no=... . We verify the "
                    "claim ID and policy together.", 400, "missing_policy_no")
@@ -754,7 +842,7 @@ def customer_claim(claim_id):
             return err("No claim found for those details.", 404, "not_found")
         submitted = json.loads(row["documents_submitted"])
         estimate = json.loads(row["estimate"])
-        return jsonify({
+        return {
             "claim_id": row["claim_id"],
             "status": row["status"],
             "claim_type": row["claim_type"],
@@ -783,19 +871,19 @@ def customer_claim(claim_id):
             "officer_reason": row["officer_reason"],
             "photo_attached": _photo_meta(conn, claim_id) is not None,
             "timeline": customer_timeline(conn, claim_id),
-        })
+        }
 
 
 # ---------------------------------------------------------------- ops actions
 
 
-@app.patch("/api/claims/<claim_id>")
-def update_status(claim_id):
-    body = request.get_json(silent=True) or {}
+@app.patch("/api/claims/{claim_id}")
+def update_status(claim_id: str, body: JsonBody = None):
+    body = body or {}
     new_status = (body.get("status") or "").strip()
     if new_status not in rules.STATUSES:
         return err("Unknown status. Pick from: " + ", ".join(rules.STATUSES))
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         row = conn.execute("SELECT status, officer_reason, payout_breakdown, "
                            "approved_amount_inr FROM claims WHERE claim_id = ?",
                            (claim_id,)).fetchone()
@@ -852,13 +940,13 @@ def update_status(claim_id):
     return claim_detail(claim_id)
 
 
-@app.post("/api/claims/<claim_id>/notes")
-def add_note(claim_id):
-    body = request.get_json(silent=True) or {}
+@app.post("/api/claims/{claim_id}/notes")
+def add_note(claim_id: str, body: JsonBody = None):
+    body = body or {}
     text = (body.get("text") or "").strip()
     if not text:
         return err("Note text is required.")
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         row = conn.execute("SELECT 1 FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
         if row is None:
             return err(f"No claim with id {claim_id}.", 404, "not_found")
@@ -870,9 +958,9 @@ def add_note(claim_id):
     return claim_detail(claim_id)
 
 
-@app.post("/api/claims/<claim_id>/documents")
-def add_documents(claim_id):
-    body = request.get_json(silent=True) or {}
+@app.post("/api/claims/{claim_id}/documents")
+def add_documents(claim_id: str, body: JsonBody = None):
+    body = body or {}
     docs = body.get("documents") or []
     if not isinstance(docs, list) or not docs:
         return err("Send the documents being added, e.g. {\"documents\": [\"FIR\"]}.")
@@ -884,7 +972,7 @@ def add_documents(claim_id):
     if not policy_no:
         return err("Send policy_no with the documents -- we verify the claim "
                    "ID and policy together.", 400, "missing_policy_no")
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         row = conn.execute(
             "SELECT claim_type, policy_no, documents_submitted FROM claims WHERE claim_id = ?",
             (claim_id,)).fetchone()
@@ -939,17 +1027,17 @@ def add_documents(claim_id):
                 add_notification(conn, claim_id, template)
             add_event(conn, claim_id, "engine", "TRIAGED", reason,
                       PUBLIC_ENGINE_WORDING.get(status, ""))
-    return jsonify({"ok": True, "documents_submitted": submitted, "missing_documents": missing})
+    return {"ok": True, "documents_submitted": submitted, "missing_documents": missing}
 
 
-@app.post("/api/customer/claims/<claim_id>/confirmation")
-def confirm_claim(claim_id):
+@app.post("/api/customer/claims/{claim_id}/confirmation")
+def confirm_claim(claim_id: str, body: JsonBody = None):
     """Resolve an NCB advisory (R6): the customer was told the payout is
     smaller than the no-claim bonus they'd lose — now they decide.
       proceed  -> the claim resumes at R7 (fast-track or manual review)
       withdraw -> the claim closes as WITHDRAWN, NCB stays intact
     Two-factor like every customer write: claim ID + policy number."""
-    body = request.get_json(silent=True) or {}
+    body = body or {}
     policy_no = (body.get("policy_no") or "").strip().upper()
     decision = (body.get("decision") or "").strip().lower()
     if not policy_no:
@@ -957,7 +1045,7 @@ def confirm_claim(claim_id):
                    400, "missing_policy_no")
     if decision not in ("proceed", "withdraw"):
         return err('decision must be "proceed" or "withdraw".')
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         row = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
         if row is None or row["policy_no"].strip().upper() != policy_no:
             return err("No claim found for those details.", 404, "not_found")
@@ -973,7 +1061,7 @@ def confirm_claim(claim_id):
                       "Customer withdrew the claim after the NCB advisory",
                       "You chose to withdraw this claim. Your No-Claim Bonus stays "
                       "intact, and you can file again anytime.")
-            return jsonify({"ok": True, "status": "WITHDRAWN"})
+            return {"ok": True, "status": "WITHDRAWN"}
 
         # proceed: the advisory question was only ever "is it worth it?"
         # — with that answered yes, the claim resumes at R7 (small claim
@@ -1001,14 +1089,14 @@ def confirm_claim(claim_id):
             add_notification(conn, claim_id, template)
         add_event(conn, claim_id, "engine", "TRIAGED", reason,
                   PUBLIC_ENGINE_WORDING.get(status, ""))
-        return jsonify({"ok": True, "status": status})
+        return {"ok": True, "status": status}
 
 
 # ---------------------------------------------------------------- garage portal
 
 
-@app.post("/api/claims/<claim_id>/garage-request")
-def request_garage_estimate(claim_id):
+@app.post("/api/claims/{claim_id}/garage-request")
+def request_garage_estimate(claim_id: str, body: JsonBody = None):
     """Ops sends a claim to a garage for an itemised, at-market repair
     estimate. The claim moves to GARAGE_ESTIMATE_PENDING and the named
     garage sees it in their portal. Allowed from ANY active status —
@@ -1016,10 +1104,10 @@ def request_garage_estimate(claim_id):
     estimate, so the officer can always demand verified numbers before
     deciding. Only closed claims (REJECTED / SETTLED / AUTO_CLOSED /
     WITHDRAWN) and claims already waiting for an estimate are blocked."""
-    body = request.get_json(silent=True) or {}
+    body = body or {}
     garage_id = (body.get("garage_id") or "").strip()
     note = (body.get("note") or "").strip()
-    with db.connect() as conn:
+    with db.connect(write=True) as conn:
         row = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
         if row is None:
             return err(f"No claim with id {claim_id}.", 404, "not_found")
@@ -1060,11 +1148,11 @@ def request_garage_estimate(claim_id):
     return claim_detail(claim_id)
 
 
-def _garage_identity(conn):
+def _garage_identity(conn, garage_id):
     """Which workshop is asking? X-Garage-Id is scoping, not auth
     (demo): it selects whose jobs the portal shows. A missing or
     unknown id is a plain lookup failure — uniform 404, no oracle."""
-    garage_id = (request.headers.get("X-Garage-Id") or "").strip()
+    garage_id = garage_id.strip()
     garage = conn.execute("SELECT * FROM garages WHERE garage_id = ?",
                           (garage_id,)).fetchone() if garage_id else None
     if garage is None:
@@ -1097,11 +1185,11 @@ def _garage_job_dict(row):
 
 
 @app.get("/api/garage/jobs")
-def garage_jobs():
+def garage_jobs(garage_id: Annotated[str, Header(alias="X-Garage-Id")] = ""):
     """The garage portal's worklist: cars sent to THIS garage for a
     verified estimate (status GARAGE_ESTIMATE_PENDING)."""
     with db.connect() as conn:
-        garage, gerr = _garage_identity(conn)
+        garage, gerr = _garage_identity(conn, garage_id)
         if gerr:
             return gerr
         rows = conn.execute(
@@ -1121,19 +1209,23 @@ def garage_jobs():
             d["photo"] = _photo_meta(conn, row["claim_id"])
             d["garage_name"] = garage["name"]
             jobs.append(d)
-    return jsonify({"garage": {"garage_id": garage["garage_id"], "name": garage["name"],
+    return {"garage": {"garage_id": garage["garage_id"], "name": garage["name"],
                                "city": garage["city"]},
-                    "jobs": jobs, "count": len(jobs)})
+                    "jobs": jobs, "count": len(jobs)}
 
 
-@app.post("/api/garage/jobs/<claim_id>/estimate")
-def garage_submit_estimate(claim_id):
+@app.post("/api/garage/jobs/{claim_id}/estimate")
+def garage_submit_estimate(
+    claim_id: str,
+    garage_id: Annotated[str, Header(alias="X-Garage-Id")] = "",
+    body: JsonBody = None,
+):
     """The workshop's verified, itemised estimate: every damaged part
     with its at-market price. The engine then applies the same Part A
     rules (depreciation by part type and car age, zero-dep, deductible)
     to THESE numbers, so the officer and the customer both see a payout
     grounded in the garage's real quote."""
-    body = request.get_json(silent=True) or {}
+    body = body or {}
     lines = body.get("lines") or []
     note = (body.get("note") or "").strip()
     if not isinstance(lines, list) or not lines:
@@ -1154,8 +1246,8 @@ def garage_submit_estimate(claim_id):
         if amount <= 0:
             return err(f"Line {i + 1}: amount must be more than zero.")
         cleaned.append({"item": item, "part_type": part, "amount_inr": amount})
-    with db.connect() as conn:
-        garage, gerr = _garage_identity(conn)
+    with db.connect(write=True) as conn:
+        garage, gerr = _garage_identity(conn, garage_id)
         if gerr:
             return gerr
         row = conn.execute("SELECT * FROM claims WHERE claim_id = ?", (claim_id,)).fetchone()
@@ -1210,9 +1302,9 @@ def garage_submit_estimate(claim_id):
                       f"estimate (Rs {customer_total:,}) by ~{pct}% — verify the "
                       f"scope of repairs before approving.", "")
         add_notification(conn, claim_id, "GARAGE_ESTIMATE", to_role="ops")
-    return jsonify({"ok": True, "claim_id": claim_id, "total_inr": total,
+    return {"ok": True, "claim_id": claim_id, "total_inr": total,
                     "estimated_payable_inr": breakdown["estimated_payable_inr"],
-                    "status": "MANUAL_REVIEW"})
+                    "status": "MANUAL_REVIEW"}
 
 
 # ---------------------------------------------------------------- L3 agents
@@ -1226,8 +1318,8 @@ def garage_submit_estimate(claim_id):
 
 
 @app.post("/api/agent/filing/chat")
-def agent_filing_chat():
-    body = request.get_json(silent=True) or {}
+def agent_filing_chat(body: JsonBody = None):
+    body = body or {}
     text = (body.get("text") or "").strip()
     if not text:
         return err("Tell me what happened — I need a few words to work with.")
@@ -1254,14 +1346,14 @@ def agent_filing_chat():
         options = [dict(g) for g in conn.execute(
             """SELECT garage_id, name, city, network FROM garages
                WHERE network = 1 ORDER BY city, name LIMIT 12""")]
-    return jsonify({
+    return {
         "draft": draft,
         "reply": reply,
         "problems": problems,
         "missing": filing.missing_fields(draft),
         "ready": filing.ready_to_file(draft),
         "garage_options": options,
-    })
+    }
 
 
 # Mechanical corrections without an LLM call: the UI's quick chips
@@ -1272,8 +1364,8 @@ FIELD_LABELS = {"policy_no": "the policy number", "claim_type": "the type of los
 
 
 @app.post("/api/agent/filing/set")
-def agent_filing_set():
-    body = request.get_json(silent=True) or {}
+def agent_filing_set(body: JsonBody = None):
+    body = body or {}
     with db.connect() as conn:
         draft, problems = filing.merge_patch(body.get("draft"), body.get("patch"), conn)
         garages = [dict(g) for g in conn.execute(
@@ -1295,22 +1387,22 @@ def agent_filing_set():
         bits.append("Still needed: " + ", ".join(FIELD_LABELS[m] for m in missing) + ".")
     else:
         bits.append("That's everything I need — ready to file when you are.")
-    return jsonify({
+    return {
         "draft": draft,
         "reply": " ".join(bits),
         "problems": problems,
         "missing": missing,
         "ready": filing.ready_to_file(draft),
         "garage_options": garages,
-    })
+    }
 
 
-@app.post("/api/agent/filing/submit")
-def agent_filing_submit():
+@app.post("/api/agent/filing/submit", status_code=201, response_model=FiledClaim)
+def agent_filing_submit(body: JsonBody = None):
     """Files the chat draft through the SAME core as POST /api/claims —
     identical validation, identical triage, identical audit trail.
     Works without an LLM key: a completed draft is just a claim."""
-    body = request.get_json(silent=True) or {}
+    body = body or {}
     with db.connect() as conn:
         draft, problems = filing.clamp_draft(body.get("draft"), conn)
         missing = filing.missing_fields(draft)
@@ -1345,20 +1437,20 @@ def agent_filing_submit():
     return _file_claim_core(claim_body)
 
 
-@app.get("/api/agent/copilot/<claim_id>/brief")
-def agent_copilot_brief(claim_id):
+@app.get("/api/agent/copilot/{claim_id}/brief")
+def agent_copilot_brief(claim_id: str):
     """The case file, gathered by server code from the system of record.
     Deliberately LLM-free: it works with no key and is useful on its own."""
     with db.connect() as conn:
         brief = copilot.build_brief(conn, claim_id)
     if brief is None:
         return err(f"No claim with id {claim_id}.", 404, "not_found")
-    return jsonify({"claim_id": claim_id, "brief": brief,
-                    "llm_available": agent_llm.available()})
+    return {"claim_id": claim_id, "brief": brief,
+                    "llm_available": agent_llm.available()}
 
 
-@app.post("/api/agent/copilot/<claim_id>/recommend")
-def agent_copilot_recommend(claim_id):
+@app.post("/api/agent/copilot/{claim_id}/recommend")
+def agent_copilot_recommend(claim_id: str):
     if not agent_llm.available():
         return err("The copilot isn't set up on this deployment (no GEMINI_API_KEY "
                    "in claimdesk/.env). The case brief still works.",
@@ -1382,11 +1474,12 @@ def agent_copilot_recommend(claim_id):
         rec = copilot.clamp_recommendation(raw, allowed)
     rec["generated_at"] = now_str()
     rec["model"] = agent_llm.model_name()
-    return jsonify({"claim_id": claim_id, "recommendation": rec})
+    return {"claim_id": claim_id, "recommendation": rec}
 
 
 # ---------------------------------------------------------------- boot
 
 if __name__ == "__main__":
-    db.init_db()
-    app.run(host="0.0.0.0", port=8000, threaded=True, use_reloader=False)
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=8000)

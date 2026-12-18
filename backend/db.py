@@ -110,11 +110,13 @@ CREATE INDEX IF NOT EXISTS idx_notes_claim  ON notes(claim_id, id);
 
 
 @contextmanager
-def connect():
-    """One connection per operation; WAL keeps concurrent reads happy."""
+def connect(*, write=False):
+    """One connection per operation. Writers lock before reading mutable state."""
     conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.row_factory = sqlite3.Row
     try:
+        if write:
+            conn.execute("BEGIN IMMEDIATE")
         yield conn
         conn.commit()
     finally:
@@ -242,12 +244,13 @@ def _seed(conn):
 def init_db(force=False):
     """Create + seed the database. force=True drops everything first,
     which is exactly what POST /api/admin/reset must do."""
+    tables = ("claim_photos", "notifications", "notes", "claim_events",
+              "claims", "garages", "policies")
+    reset_sql = "".join(f"DROP TABLE IF EXISTS {table};\n" for table in tables) if force else ""
     with connect() as conn:
-        if force:
-            for table in ("claim_photos", "notifications", "notes", "claim_events",
-                          "claims", "garages", "policies"):
-                conn.execute(f"DROP TABLE IF EXISTS {table}")
-        conn.executescript(SCHEMA)
+        if not force:
+            conn.execute("PRAGMA journal_mode = WAL")
+        conn.executescript("BEGIN IMMEDIATE;\n" + reset_sql + SCHEMA)
         _migrate(conn)
         empty = conn.execute("SELECT COUNT(*) FROM claims").fetchone()[0] == 0
         if empty:

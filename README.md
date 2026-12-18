@@ -4,8 +4,10 @@ The claims experience for car insurance — from first click to automation. Thre
 
 ## Run it (2 commands)
 
+Use Python 3.10 or newer.
+
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 python run.py
 ```
 
@@ -16,7 +18,9 @@ That's it. All four services start:
 | Customer app | Policyholder files & tracks a claim | http://localhost:3000 |
 | Ops app | Claims team works the queue | http://localhost:3001 |
 | Garage app | Partner workshop sends verified repair estimates | http://localhost:3002 |
-| Backend API + DB | Flask + SQLite, all apps and the judges' `check_practice.py` | http://localhost:8000 |
+| Backend API + DB | FastAPI + Uvicorn + SQLite, shared by all portals and `check_practice.py` | http://localhost:8000 |
+
+Open [interactive API docs](http://localhost:8000/docs) or the [OpenAPI schema](http://localhost:8000/openapi.json). To run the API alone, use `python -m uvicorn server:app --app-dir backend --port 8000`.
 
 The database file (`claimdesk.db`) is created and seeded from `data/seed_claims.json` on first run. Data survives restarts; `POST /api/admin/reset` puts it back to exactly the seed data.
 
@@ -32,9 +36,9 @@ graph LR
         G[Garage app<br/>:3002<br/>static HTML/JS]
     end
     subgraph Backend
-        A[Flask API<br/>:8000]
+        A[FastAPI and Uvicorn<br/>:8000]
         D[(SQLite<br/>claimdesk.db)]
-        E[Rules vocabulary<br/>rules.py — L2 engine lands here]
+        E[Rules and claims engine<br/>rules.py and engine/]
     end
     J[Judges' check_practice.py] --> A
     C -- JSON/HTTP --> A
@@ -44,7 +48,7 @@ graph LR
     A -.-> E
 ```
 
-- **Two apps, not one.** Each runs on its own port; both talk to the same backend on `:8000`. No customer/ops toggle.
+- Each portal has its own port and talks to the shared API on `:8000`. Pydantic models document and validate claim submission and the SLA contract.
 - **One database.** SQLite via Python's stdlib `sqlite3`, WAL mode, file-backed — restart-safe, reset-able.
 - **One append-only `claim_events` table** powers both the customer timeline and the ops audit trail, so the two views can never disagree.
 
@@ -88,7 +92,7 @@ Files a new claim — body is one claim object, same shape as `data/practice_cla
 }
 ```
 `claim_id` is optional (server continues the seed sequence: CL-0117, CL-0118, …). `reported_at` defaults to now. Validation errors return `400` with `{"error": {"code", "message"}}`; unknown policy/garage → `404`; duplicate claim id → `409`.
-- **Response (Level 1 shape — Level 2 fills in status/flags/payout automatically):**
+- **Response shape (HTTP 201).** Status, flags and estimated payout come from the rules engine.
 ```json
 {
   "claim_id": "PC-1",
@@ -101,7 +105,7 @@ Files a new claim — body is one claim object, same shape as `data/practice_cla
 ```
 
 #### `POST /api/admin/run-sla`
-Runs the SLA job as of a given `now`. Applies S1–S3: reminders for docs-pending claims (72h cadence, max 3), auto-close after 3 reminders + 15 days, breach alerts for reviews older than 48h (one per status episode, including `CUSTOMER_CONFIRMATION_PENDING` so a customer who never answers still gets followed up). Deterministic — the same `now` always produces the same actions; the job also runs on a schedule (every 6h, configurable via `CLAIMDESK_SLA_INTERVAL`).
+Runs the SLA job as of a given `now`. Applies S1–S3: reminders for docs-pending claims (72h cadence, max 3), auto-close after 3 reminders + 15 days, breach alerts for reviews older than 48h (one per status episode, including `CUSTOMER_CONFIRMATION_PENDING` so a customer who never answers still gets followed up). Deterministic — the same `now` always produces the same actions; the job also runs in the API process every 6 hours. Set `CLAIMDESK_SLA_INTERVAL` in hours or use `0` to disable the schedule. Run a single API worker with the demo scheduler enabled.
 - **Request body:** `{"now": "2026-12-12T18:00:00"}`
 - **Response:** `{"actions": [{"claim_id": "CL-0111", "action": "REMINDER_SENT"}]}`
 
@@ -143,7 +147,7 @@ Human status changes follow an allowed-transition map (`rules.TRANSITIONS`): e.g
 | `POST /api/claims/<claim_id>/notes` | Ops internal note. Body: `{"text": "...", "author": "Ops team"}`. Audit-logged. |
 | `POST /api/claims/<claim_id>/documents` | Customer adds documents. Body: `{"documents": ["FIR"], "policy_no": "MP-1006"}`. Returns the new missing list. |
 
-All timestamps are IST with no timezone suffix. Two clocks, on purpose: validation (future incident/report dates) anchors to the dataset's day (`data/*.json` → `"today"`), while audit stamps use the real IST wall clock — and the SLA job computes only against the `now` it is given, so it's deterministic.
+All timestamps are IST with no timezone suffix. Incident dates and caller-supplied report dates are validated against the dataset date. When no report date is supplied, the server combines the dataset date with the current IST time. Audit events use the real IST clock. An explicit `now` makes SLA runs reproducible.
 
 ## Security posture (guest-facing endpoints)
 
