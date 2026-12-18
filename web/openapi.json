@@ -1,0 +1,4255 @@
+{
+  "components": {
+    "schemas": {
+      "ApiError": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "ApiError",
+        "type": "object"
+      },
+      "Attention": {
+        "additionalProperties": false,
+        "description": "Why the claim needs attention and whose move it is (ops-only).",
+        "properties": {
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "urgent",
+              "attention",
+              "waiting",
+              "clear",
+              "closed"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "owner": {
+            "enum": [
+              "ops",
+              "customer",
+              "garage",
+              "settlement",
+              "closed"
+            ],
+            "title": "Owner",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/AttentionReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "sla": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlaClock"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "waiting_hours": {
+            "title": "Waiting Hours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "owner",
+          "level",
+          "headline",
+          "reasons",
+          "waiting_hours",
+          "sla",
+          "next_step"
+        ],
+        "title": "Attention",
+        "type": "object"
+      },
+      "AttentionReason": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "text"
+        ],
+        "title": "AttentionReason",
+        "type": "object"
+      },
+      "AuditEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "actor",
+          "action",
+          "detail"
+        ],
+        "title": "AuditEvent",
+        "type": "object"
+      },
+      "BriefClaim": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "claim_type": {
+            "title": "Claim Type",
+            "type": "string"
+          },
+          "declarations": {
+            "$ref": "#/components/schemas/DeclarationsOut"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "documents_submitted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Documents Submitted",
+            "type": "array"
+          },
+          "estimate": {
+            "items": {
+              "$ref": "#/components/schemas/EstimateLineOut"
+            },
+            "title": "Estimate",
+            "type": "array"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "garage_id": {
+            "title": "Garage Id",
+            "type": "string"
+          },
+          "incident_date": {
+            "title": "Incident Date",
+            "type": "string"
+          },
+          "officer_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Officer Reason"
+          },
+          "policy_no": {
+            "title": "Policy No",
+            "type": "string"
+          },
+          "reported_at": {
+            "title": "Reported At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim_id",
+          "policy_no",
+          "claim_type",
+          "incident_date",
+          "reported_at",
+          "garage_id",
+          "description",
+          "declarations",
+          "documents_submitted",
+          "estimate",
+          "status",
+          "flags",
+          "officer_reason"
+        ],
+        "title": "BriefClaim",
+        "type": "object"
+      },
+      "BriefPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "base_od_premium_inr": {
+            "title": "Base Od Premium Inr",
+            "type": "integer"
+          },
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "cover_end": {
+            "title": "Cover End",
+            "type": "string"
+          },
+          "cover_start": {
+            "title": "Cover Start",
+            "type": "string"
+          },
+          "holder": {
+            "title": "Holder",
+            "type": "string"
+          },
+          "idv_inr": {
+            "title": "Idv Inr",
+            "type": "integer"
+          },
+          "make_model": {
+            "title": "Make Model",
+            "type": "string"
+          },
+          "ncb_percent": {
+            "title": "Ncb Percent",
+            "type": "integer"
+          },
+          "reg_no": {
+            "title": "Reg No",
+            "type": "string"
+          },
+          "zero_dep_addon": {
+            "title": "Zero Dep Addon",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "holder",
+          "city",
+          "make_model",
+          "reg_no",
+          "idv_inr",
+          "cover_start",
+          "cover_end",
+          "zero_dep_addon",
+          "ncb_percent",
+          "base_od_premium_inr"
+        ],
+        "title": "BriefPolicy",
+        "type": "object"
+      },
+      "ClaimDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_next_statuses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Next Statuses",
+            "type": "array"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/Attention"
+          },
+          "claim": {
+            "$ref": "#/components/schemas/ClaimRecord"
+          },
+          "doc_photos": {
+            "$ref": "#/components/schemas/DocPhotos"
+          },
+          "estimate_total_inr": {
+            "title": "Estimate Total Inr",
+            "type": "integer"
+          },
+          "estimated_payable_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Payable Inr"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "garage": {
+            "$ref": "#/components/schemas/GarageRef"
+          },
+          "missing_documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Documents",
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "$ref": "#/components/schemas/NoteOut"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "officer_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Officer Reason"
+          },
+          "payout_breakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PayoutBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payout_source": {
+            "enum": [
+              "garage_estimate",
+              "customer_estimate",
+              "insured_value",
+              "none"
+            ],
+            "title": "Payout Source",
+            "type": "string"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
+          },
+          "required_documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Documents",
+            "type": "array"
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "claim",
+          "policy",
+          "garage",
+          "required_documents",
+          "missing_documents",
+          "estimate_total_inr",
+          "estimated_payable_inr",
+          "payout_breakdown",
+          "officer_reason",
+          "events",
+          "notes",
+          "photo",
+          "doc_photos",
+          "attention",
+          "triage",
+          "allowed_next_statuses",
+          "payout_source"
+        ],
+        "title": "ClaimDetail",
+        "type": "object"
+      },
+      "ClaimQueue": {
+        "additionalProperties": false,
+        "properties": {
+          "claims": {
+            "items": {
+              "$ref": "#/components/schemas/QueueClaim"
+            },
+            "title": "Claims",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "claims",
+          "count"
+        ],
+        "title": "ClaimQueue",
+        "type": "object"
+      },
+      "ClaimRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_amount_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Amount Inr"
+          },
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "claim_type": {
+            "title": "Claim Type",
+            "type": "string"
+          },
+          "declarations": {
+            "$ref": "#/components/schemas/DeclarationsOut"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "documents_submitted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Documents Submitted",
+            "type": "array"
+          },
+          "estimate": {
+            "items": {
+              "$ref": "#/components/schemas/EstimateLineOut"
+            },
+            "title": "Estimate",
+            "type": "array"
+          },
+          "estimated_payable_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Payable Inr"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "garage_id": {
+            "title": "Garage Id",
+            "type": "string"
+          },
+          "garage_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GarageRequestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "incident_date": {
+            "title": "Incident Date",
+            "type": "string"
+          },
+          "last_reminder_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reminder At"
+          },
+          "officer_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Officer Reason"
+          },
+          "policy_no": {
+            "title": "Policy No",
+            "type": "string"
+          },
+          "reminders_sent": {
+            "title": "Reminders Sent",
+            "type": "integer"
+          },
+          "reported_at": {
+            "title": "Reported At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Updated At"
+          }
+        },
+        "required": [
+          "claim_id",
+          "policy_no",
+          "claim_type",
+          "incident_date",
+          "reported_at",
+          "garage_id",
+          "description",
+          "declarations",
+          "documents_submitted",
+          "estimate",
+          "status",
+          "status_updated_at",
+          "reminders_sent",
+          "last_reminder_at",
+          "approved_amount_inr",
+          "estimated_payable_inr",
+          "officer_reason",
+          "flags",
+          "garage_request"
+        ],
+        "title": "ClaimRecord",
+        "type": "object"
+      },
+      "ClaimSubmission": {
+        "properties": {
+          "claim_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claim Id"
+          },
+          "claim_type": {
+            "title": "Claim Type",
+            "type": "string"
+          },
+          "declarations": {
+            "$ref": "#/components/schemas/Declarations"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "documents_submitted": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documents Submitted"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EstimateLine"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate"
+          },
+          "garage_id": {
+            "title": "Garage Id",
+            "type": "string"
+          },
+          "incident_date": {
+            "title": "Incident Date",
+            "type": "string"
+          },
+          "policy_no": {
+            "title": "Policy No",
+            "type": "string"
+          },
+          "reg_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reg No"
+          },
+          "reported_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reported At"
+          }
+        },
+        "required": [
+          "policy_no",
+          "claim_type",
+          "incident_date",
+          "garage_id",
+          "declarations"
+        ],
+        "title": "ClaimSubmission",
+        "type": "object"
+      },
+      "ConfirmationIn": {
+        "properties": {
+          "decision": {
+            "enum": [
+              "proceed",
+              "withdraw"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "policy_no": {
+            "title": "Policy No",
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy_no",
+          "decision"
+        ],
+        "title": "ConfirmationIn",
+        "type": "object"
+      },
+      "ConfirmationResult": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "status"
+        ],
+        "title": "ConfirmationResult",
+        "type": "object"
+      },
+      "CopilotBrief": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_next_statuses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Next Statuses",
+            "type": "array"
+          },
+          "approved_amount_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Amount Inr"
+          },
+          "claim": {
+            "$ref": "#/components/schemas/BriefClaim"
+          },
+          "customer_estimate_total_inr": {
+            "title": "Customer Estimate Total Inr",
+            "type": "integer"
+          },
+          "estimated_payable_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Payable Inr"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "garage": {
+            "$ref": "#/components/schemas/GarageRef"
+          },
+          "garage_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GarageRequestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "internal_notes": {
+            "items": {
+              "$ref": "#/components/schemas/NoteOut"
+            },
+            "title": "Internal Notes",
+            "type": "array"
+          },
+          "missing_documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Documents",
+            "type": "array"
+          },
+          "payout_breakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PayoutBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy": {
+            "$ref": "#/components/schemas/BriefPolicy"
+          },
+          "prior_claims_on_policy": {
+            "items": {
+              "$ref": "#/components/schemas/PriorClaim"
+            },
+            "title": "Prior Claims On Policy",
+            "type": "array"
+          }
+        },
+        "required": [
+          "claim",
+          "policy",
+          "garage",
+          "customer_estimate_total_inr",
+          "payout_breakdown",
+          "estimated_payable_inr",
+          "approved_amount_inr",
+          "missing_documents",
+          "garage_request",
+          "photo",
+          "events",
+          "internal_notes",
+          "prior_claims_on_policy",
+          "allowed_next_statuses"
+        ],
+        "title": "CopilotBrief",
+        "type": "object"
+      },
+      "CopilotBriefResult": {
+        "additionalProperties": false,
+        "properties": {
+          "brief": {
+            "$ref": "#/components/schemas/CopilotBrief"
+          },
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "llm_available": {
+            "title": "Llm Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "claim_id",
+          "brief",
+          "llm_available"
+        ],
+        "title": "CopilotBriefResult",
+        "type": "object"
+      },
+      "CustomerClaim": {
+        "additionalProperties": false,
+        "description": "The customer's allowlisted view (two-factor: claim ID + policy no).",
+        "properties": {
+          "approved_amount_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Amount Inr"
+          },
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "claim_type": {
+            "title": "Claim Type",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "documents_submitted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Documents Submitted",
+            "type": "array"
+          },
+          "estimate": {
+            "items": {
+              "$ref": "#/components/schemas/EstimateLineOut"
+            },
+            "title": "Estimate",
+            "type": "array"
+          },
+          "estimate_total_inr": {
+            "title": "Estimate Total Inr",
+            "type": "integer"
+          },
+          "estimated_payable_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Payable Inr"
+          },
+          "garage": {
+            "$ref": "#/components/schemas/CustomerGarage"
+          },
+          "incident_date": {
+            "title": "Incident Date",
+            "type": "string"
+          },
+          "missing_documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Documents",
+            "type": "array"
+          },
+          "officer_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Officer Reason"
+          },
+          "payout_breakdown": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PayoutBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "photo_attached": {
+            "title": "Photo Attached",
+            "type": "boolean"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CustomerPolicy"
+          },
+          "required_documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Documents",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "title": "Timeline",
+            "type": "array"
+          }
+        },
+        "required": [
+          "claim_id",
+          "status",
+          "claim_type",
+          "incident_date",
+          "description",
+          "policy",
+          "garage",
+          "documents_submitted",
+          "required_documents",
+          "missing_documents",
+          "estimate",
+          "estimate_total_inr",
+          "estimated_payable_inr",
+          "payout_breakdown",
+          "approved_amount_inr",
+          "officer_reason",
+          "photo_attached",
+          "timeline"
+        ],
+        "title": "CustomerClaim",
+        "type": "object"
+      },
+      "CustomerGarage": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "network": {
+            "title": "Network",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "city",
+          "network"
+        ],
+        "title": "CustomerGarage",
+        "type": "object"
+      },
+      "CustomerPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "holder_first_name": {
+            "title": "Holder First Name",
+            "type": "string"
+          },
+          "make_model": {
+            "title": "Make Model",
+            "type": "string"
+          },
+          "policy_no": {
+            "title": "Policy No",
+            "type": "string"
+          },
+          "reg_no": {
+            "title": "Reg No",
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy_no",
+          "holder_first_name",
+          "make_model",
+          "reg_no"
+        ],
+        "title": "CustomerPolicy",
+        "type": "object"
+      },
+      "Declarations": {
+        "additionalProperties": true,
+        "properties": {
+          "alcohol_involved": {
+            "title": "Alcohol Involved",
+            "type": "boolean"
+          },
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "commercial_use": {
+            "title": "Commercial Use",
+            "type": "boolean"
+          },
+          "driver_had_valid_licence": {
+            "title": "Driver Had Valid Licence",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "driver_had_valid_licence",
+          "alcohol_involved",
+          "commercial_use",
+          "cause"
+        ],
+        "title": "Declarations",
+        "type": "object"
+      },
+      "DeclarationsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "alcohol_involved": {
+            "title": "Alcohol Involved",
+            "type": "boolean"
+          },
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "commercial_use": {
+            "title": "Commercial Use",
+            "type": "boolean"
+          },
+          "driver_had_valid_licence": {
+            "title": "Driver Had Valid Licence",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "driver_had_valid_licence",
+          "alcohol_involved",
+          "commercial_use",
+          "cause"
+        ],
+        "title": "DeclarationsOut",
+        "type": "object"
+      },
+      "DocPhotos": {
+        "additionalProperties": false,
+        "properties": {
+          "driving_licence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rc": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "driving_licence",
+          "rc"
+        ],
+        "title": "DocPhotos",
+        "type": "object"
+      },
+      "DocumentsIn": {
+        "properties": {
+          "documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "policy_no": {
+            "title": "Policy No",
+            "type": "string"
+          }
+        },
+        "required": [
+          "documents",
+          "policy_no"
+        ],
+        "title": "DocumentsIn",
+        "type": "object"
+      },
+      "DocumentsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "documents_submitted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Documents Submitted",
+            "type": "array"
+          },
+          "missing_documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Documents",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "documents_submitted",
+          "missing_documents"
+        ],
+        "title": "DocumentsResult",
+        "type": "object"
+      },
+      "DraftDeclarations": {
+        "additionalProperties": false,
+        "properties": {
+          "alcohol_involved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alcohol Involved"
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cause"
+          },
+          "commercial_use": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commercial Use"
+          },
+          "driver_had_valid_licence": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver Had Valid Licence"
+          }
+        },
+        "title": "DraftDeclarations",
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorDetail",
+        "type": "object"
+      },
+      "EstimateLine": {
+        "additionalProperties": true,
+        "properties": {
+          "amount_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Amount Inr"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "part_type": {
+            "title": "Part Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "part_type",
+          "amount_inr"
+        ],
+        "title": "EstimateLine",
+        "type": "object"
+      },
+      "EstimateLineOut": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Amount Inr"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "part_type": {
+            "title": "Part Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "part_type",
+          "amount_inr"
+        ],
+        "title": "EstimateLineOut",
+        "type": "object"
+      },
+      "FiledClaim": {
+        "properties": {
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "estimated_payable_inr": {
+            "title": "Estimated Payable Inr",
+            "type": "integer"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "missing_documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Documents",
+            "type": "array"
+          },
+          "notifications": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notifications",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim_id",
+          "status",
+          "flags",
+          "estimated_payable_inr",
+          "missing_documents",
+          "notifications"
+        ],
+        "title": "FiledClaim",
+        "type": "object"
+      },
+      "FilingChatIn": {
+        "properties": {
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilingDraft"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "FilingChatIn",
+        "type": "object"
+      },
+      "FilingDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claim Type"
+          },
+          "declarations": {
+            "$ref": "#/components/schemas/DraftDeclarations"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "documents_submitted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Documents Submitted",
+            "type": "array"
+          },
+          "estimate": {
+            "items": {
+              "$ref": "#/components/schemas/EstimateLineOut"
+            },
+            "title": "Estimate",
+            "type": "array"
+          },
+          "garage_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Garage Id"
+          },
+          "incident_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident Date"
+          },
+          "policy_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy No"
+          }
+        },
+        "title": "FilingDraft",
+        "type": "object"
+      },
+      "FilingSetIn": {
+        "properties": {
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilingDraft"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "patch": {
+            "additionalProperties": true,
+            "title": "Patch",
+            "type": "object"
+          }
+        },
+        "required": [
+          "patch"
+        ],
+        "title": "FilingSetIn",
+        "type": "object"
+      },
+      "FilingSubmitIn": {
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/FilingDraft"
+          }
+        },
+        "required": [
+          "draft"
+        ],
+        "title": "FilingSubmitIn",
+        "type": "object"
+      },
+      "FilingTurn": {
+        "additionalProperties": false,
+        "properties": {
+          "draft": {
+            "$ref": "#/components/schemas/FilingDraft"
+          },
+          "garage_options": {
+            "items": {
+              "$ref": "#/components/schemas/GarageOption"
+            },
+            "title": "Garage Options",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "reply": {
+            "title": "Reply",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft",
+          "reply",
+          "problems",
+          "missing",
+          "ready",
+          "garage_options"
+        ],
+        "title": "FilingTurn",
+        "type": "object"
+      },
+      "Garage": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "garage_id": {
+            "title": "Garage Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "network": {
+            "title": "Network",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "garage_id",
+          "name",
+          "city",
+          "network"
+        ],
+        "title": "Garage",
+        "type": "object"
+      },
+      "GarageEstimateIn": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/GarageEstimateLineIn"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Note"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "GarageEstimateIn",
+        "type": "object"
+      },
+      "GarageEstimateLineIn": {
+        "properties": {
+          "amount_inr": {
+            "title": "Amount Inr",
+            "type": "integer"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "part_type": {
+            "title": "Part Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "part_type",
+          "amount_inr"
+        ],
+        "title": "GarageEstimateLineIn",
+        "type": "object"
+      },
+      "GarageEstimateResult": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "estimated_payable_inr": {
+            "title": "Estimated Payable Inr",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "total_inr": {
+            "title": "Total Inr",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ok",
+          "claim_id",
+          "total_inr",
+          "estimated_payable_inr",
+          "status"
+        ],
+        "title": "GarageEstimateResult",
+        "type": "object"
+      },
+      "GarageIdentity": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "garage_id": {
+            "title": "Garage Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "garage_id",
+          "name",
+          "city"
+        ],
+        "title": "GarageIdentity",
+        "type": "object"
+      },
+      "GarageJob": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "claim_type": {
+            "title": "Claim Type",
+            "type": "string"
+          },
+          "customer_estimate": {
+            "items": {
+              "$ref": "#/components/schemas/EstimateLineOut"
+            },
+            "title": "Customer Estimate",
+            "type": "array"
+          },
+          "customer_estimate_total_inr": {
+            "title": "Customer Estimate Total Inr",
+            "type": "integer"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "documents_submitted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Documents Submitted",
+            "type": "array"
+          },
+          "estimate_submitted": {
+            "title": "Estimate Submitted",
+            "type": "boolean"
+          },
+          "first_registration_date": {
+            "title": "First Registration Date",
+            "type": "string"
+          },
+          "garage_name": {
+            "title": "Garage Name",
+            "type": "string"
+          },
+          "holder_first_name": {
+            "title": "Holder First Name",
+            "type": "string"
+          },
+          "incident_date": {
+            "title": "Incident Date",
+            "type": "string"
+          },
+          "make_model": {
+            "title": "Make Model",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhotoMeta"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reg_no": {
+            "title": "Reg No",
+            "type": "string"
+          },
+          "requested_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested At"
+          }
+        },
+        "required": [
+          "claim_id",
+          "claim_type",
+          "incident_date",
+          "description",
+          "documents_submitted",
+          "customer_estimate",
+          "customer_estimate_total_inr",
+          "requested_at",
+          "note",
+          "estimate_submitted",
+          "holder_first_name",
+          "make_model",
+          "reg_no",
+          "first_registration_date",
+          "photo",
+          "garage_name"
+        ],
+        "title": "GarageJob",
+        "type": "object"
+      },
+      "GarageJobs": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "garage": {
+            "$ref": "#/components/schemas/GarageIdentity"
+          },
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/GarageJob"
+            },
+            "title": "Jobs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "garage",
+          "jobs",
+          "count"
+        ],
+        "title": "GarageJobs",
+        "type": "object"
+      },
+      "GarageList": {
+        "additionalProperties": false,
+        "properties": {
+          "garages": {
+            "items": {
+              "$ref": "#/components/schemas/Garage"
+            },
+            "title": "Garages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "garages"
+        ],
+        "title": "GarageList",
+        "type": "object"
+      },
+      "GarageOption": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "garage_id": {
+            "title": "Garage Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "network": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Network"
+          }
+        },
+        "required": [
+          "garage_id",
+          "name",
+          "city",
+          "network"
+        ],
+        "title": "GarageOption",
+        "type": "object"
+      },
+      "GarageRef": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "garage_id": {
+            "title": "Garage Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "network": {
+            "title": "Network",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "garage_id",
+          "name",
+          "city",
+          "network"
+        ],
+        "title": "GarageRef",
+        "type": "object"
+      },
+      "GarageRequestIn": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Actor"
+          },
+          "garage_id": {
+            "title": "Garage Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Note"
+          }
+        },
+        "required": [
+          "garage_id"
+        ],
+        "title": "GarageRequestIn",
+        "type": "object"
+      },
+      "GarageRequestOut": {
+        "additionalProperties": false,
+        "properties": {
+          "estimate": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/EstimateLineOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimate"
+          },
+          "garage_id": {
+            "title": "Garage Id",
+            "type": "string"
+          },
+          "garage_name": {
+            "title": "Garage Name",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "requested_at": {
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "total_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Inr"
+          }
+        },
+        "required": [
+          "garage_id",
+          "garage_name",
+          "requested_at",
+          "requested_by",
+          "note",
+          "estimate",
+          "submitted_at",
+          "total_inr"
+        ],
+        "title": "GarageRequestOut",
+        "type": "object"
+      },
+      "Health": {
+        "additionalProperties": false,
+        "properties": {
+          "claims": {
+            "title": "Claims",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "today": {
+            "title": "Today",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "claims",
+          "today"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "Meta": {
+        "additionalProperties": false,
+        "properties": {
+          "causes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Causes",
+            "type": "array"
+          },
+          "claim_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Claim Types",
+            "type": "array"
+          },
+          "doc_codes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Doc Codes",
+            "type": "array"
+          },
+          "part_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Part Types",
+            "type": "array"
+          },
+          "required_documents": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Required Documents",
+            "type": "object"
+          },
+          "statuses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Statuses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "statuses",
+          "claim_types",
+          "part_types",
+          "causes",
+          "doc_codes",
+          "required_documents"
+        ],
+        "title": "Meta",
+        "type": "object"
+      },
+      "NoteIn": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Actor"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Author"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "NoteIn",
+        "type": "object"
+      },
+      "NoteOut": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "author",
+          "text"
+        ],
+        "title": "NoteOut",
+        "type": "object"
+      },
+      "Ok": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "title": "Ok",
+        "type": "object"
+      },
+      "OpsTimeline": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim_id",
+          "status",
+          "events"
+        ],
+        "title": "OpsTimeline",
+        "type": "object"
+      },
+      "PayoutBreakdown": {
+        "additionalProperties": false,
+        "properties": {
+          "capped_at_idv": {
+            "title": "Capped At Idv",
+            "type": "boolean"
+          },
+          "deductible_inr": {
+            "title": "Deductible Inr",
+            "type": "integer"
+          },
+          "estimated_payable_inr": {
+            "title": "Estimated Payable Inr",
+            "type": "integer"
+          },
+          "gross_estimate_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Gross Estimate Inr"
+          },
+          "idv_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idv Inr"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PayoutLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "const": "garage_estimate",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "total_depreciation_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Total Depreciation Inr"
+          },
+          "type": {
+            "enum": [
+              "repair",
+              "theft"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "zero_dep_applied": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zero Dep Applied"
+          }
+        },
+        "required": [
+          "type",
+          "zero_dep_applied",
+          "lines",
+          "gross_estimate_inr",
+          "total_depreciation_inr",
+          "deductible_inr",
+          "estimated_payable_inr",
+          "capped_at_idv"
+        ],
+        "title": "PayoutBreakdown",
+        "type": "object"
+      },
+      "PayoutLine": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Amount Inr"
+          },
+          "depreciation_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Depreciation Inr"
+          },
+          "depreciation_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Depreciation Percent"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "part_type": {
+            "title": "Part Type",
+            "type": "string"
+          },
+          "payable_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Payable Inr"
+          }
+        },
+        "required": [
+          "item",
+          "part_type",
+          "amount_inr",
+          "depreciation_percent",
+          "depreciation_inr",
+          "payable_inr"
+        ],
+        "title": "PayoutLine",
+        "type": "object"
+      },
+      "PhotoMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "uploaded_at": {
+            "title": "Uploaded At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "filename",
+          "content_type",
+          "size_bytes",
+          "uploaded_at"
+        ],
+        "title": "PhotoMeta",
+        "type": "object"
+      },
+      "PhotoUploadResult": {
+        "additionalProperties": false,
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "photo": {
+            "$ref": "#/components/schemas/UploadedPhoto"
+          }
+        },
+        "required": [
+          "ok",
+          "photo"
+        ],
+        "title": "PhotoUploadResult",
+        "type": "object"
+      },
+      "Policy": {
+        "additionalProperties": false,
+        "properties": {
+          "base_od_premium_inr": {
+            "title": "Base Od Premium Inr",
+            "type": "integer"
+          },
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          },
+          "first_registration_date": {
+            "title": "First Registration Date",
+            "type": "string"
+          },
+          "holder_first_name": {
+            "title": "Holder First Name",
+            "type": "string"
+          },
+          "idv_inr": {
+            "title": "Idv Inr",
+            "type": "integer"
+          },
+          "make_model": {
+            "title": "Make Model",
+            "type": "string"
+          },
+          "ncb_percent": {
+            "title": "Ncb Percent",
+            "type": "integer"
+          },
+          "policy_no": {
+            "title": "Policy No",
+            "type": "string"
+          },
+          "reg_no": {
+            "title": "Reg No",
+            "type": "string"
+          },
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "zero_dep_addon": {
+            "title": "Zero Dep Addon",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "policy_no",
+          "holder_first_name",
+          "city",
+          "make_model",
+          "reg_no",
+          "first_registration_date",
+          "idv_inr",
+          "start_date",
+          "end_date",
+          "zero_dep_addon",
+          "ncb_percent",
+          "base_od_premium_inr"
+        ],
+        "title": "Policy",
+        "type": "object"
+      },
+      "PolicyLookup": {
+        "additionalProperties": false,
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
+          }
+        },
+        "required": [
+          "policy"
+        ],
+        "title": "PolicyLookup",
+        "type": "object"
+      },
+      "PriorClaim": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "claim_type": {
+            "title": "Claim Type",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "incident_date": {
+            "title": "Incident Date",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim_id",
+          "claim_type",
+          "incident_date",
+          "status",
+          "created_at"
+        ],
+        "title": "PriorClaim",
+        "type": "object"
+      },
+      "QueueClaim": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_amount_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Amount Inr"
+          },
+          "attention": {
+            "$ref": "#/components/schemas/Attention"
+          },
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "claim_type": {
+            "title": "Claim Type",
+            "type": "string"
+          },
+          "declarations": {
+            "$ref": "#/components/schemas/DeclarationsOut"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "documents_submitted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Documents Submitted",
+            "type": "array"
+          },
+          "estimate": {
+            "items": {
+              "$ref": "#/components/schemas/EstimateLineOut"
+            },
+            "title": "Estimate",
+            "type": "array"
+          },
+          "estimate_total_inr": {
+            "title": "Estimate Total Inr",
+            "type": "integer"
+          },
+          "estimated_payable_inr": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estimated Payable Inr"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Flags",
+            "type": "array"
+          },
+          "garage_id": {
+            "title": "Garage Id",
+            "type": "string"
+          },
+          "garage_name": {
+            "title": "Garage Name",
+            "type": "string"
+          },
+          "garage_network": {
+            "title": "Garage Network",
+            "type": "boolean"
+          },
+          "garage_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GarageRequestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "holder_first_name": {
+            "title": "Holder First Name",
+            "type": "string"
+          },
+          "incident_date": {
+            "title": "Incident Date",
+            "type": "string"
+          },
+          "last_reminder_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reminder At"
+          },
+          "make_model": {
+            "title": "Make Model",
+            "type": "string"
+          },
+          "missing_documents": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Documents",
+            "type": "array"
+          },
+          "officer_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Officer Reason"
+          },
+          "payout_source": {
+            "enum": [
+              "garage_estimate",
+              "customer_estimate",
+              "insured_value",
+              "none"
+            ],
+            "title": "Payout Source",
+            "type": "string"
+          },
+          "policy_no": {
+            "title": "Policy No",
+            "type": "string"
+          },
+          "reg_no": {
+            "title": "Reg No",
+            "type": "string"
+          },
+          "reminders_sent": {
+            "title": "Reminders Sent",
+            "type": "integer"
+          },
+          "reported_at": {
+            "title": "Reported At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Updated At"
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TriageSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "claim_id",
+          "policy_no",
+          "claim_type",
+          "incident_date",
+          "reported_at",
+          "garage_id",
+          "description",
+          "declarations",
+          "documents_submitted",
+          "estimate",
+          "status",
+          "status_updated_at",
+          "reminders_sent",
+          "last_reminder_at",
+          "approved_amount_inr",
+          "estimated_payable_inr",
+          "officer_reason",
+          "flags",
+          "garage_request",
+          "holder_first_name",
+          "make_model",
+          "reg_no",
+          "garage_name",
+          "garage_network",
+          "estimate_total_inr",
+          "missing_documents",
+          "attention",
+          "triage",
+          "payout_source"
+        ],
+        "title": "QueueClaim",
+        "type": "object"
+      },
+      "Recommendation": {
+        "additionalProperties": false,
+        "properties": {
+          "clause_references": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Clause References",
+            "type": "array"
+          },
+          "customer_message": {
+            "title": "Customer Message",
+            "type": "string"
+          },
+          "generated_at": {
+            "title": "Generated At",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "recommended_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recommended Status"
+          },
+          "risk_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Risk Notes",
+            "type": "array"
+          },
+          "status_allowed": {
+            "title": "Status Allowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recommended_status",
+          "status_allowed",
+          "reasons",
+          "clause_references",
+          "customer_message",
+          "risk_notes",
+          "generated_at",
+          "model"
+        ],
+        "title": "Recommendation",
+        "type": "object"
+      },
+      "RecommendationResult": {
+        "additionalProperties": false,
+        "properties": {
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          },
+          "recommendation": {
+            "$ref": "#/components/schemas/Recommendation"
+          }
+        },
+        "required": [
+          "claim_id",
+          "recommendation"
+        ],
+        "title": "RecommendationResult",
+        "type": "object"
+      },
+      "SlaAction": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "claim_id": {
+            "title": "Claim Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "claim_id",
+          "action"
+        ],
+        "title": "SlaAction",
+        "type": "object"
+      },
+      "SlaClock": {
+        "additionalProperties": false,
+        "properties": {
+          "breached": {
+            "title": "Breached",
+            "type": "boolean"
+          },
+          "limit_hours": {
+            "title": "Limit Hours",
+            "type": "integer"
+          },
+          "remaining_hours": {
+            "title": "Remaining Hours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit_hours",
+          "remaining_hours",
+          "breached"
+        ],
+        "title": "SlaClock",
+        "type": "object"
+      },
+      "SlaRequest": {
+        "properties": {
+          "now": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Now"
+          }
+        },
+        "title": "SlaRequest",
+        "type": "object"
+      },
+      "SlaResult": {
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/SlaAction"
+            },
+            "title": "Actions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "actions"
+        ],
+        "title": "SlaResult",
+        "type": "object"
+      },
+      "StatusChange": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Actor"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "StatusChange",
+        "type": "object"
+      },
+      "TimelineEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "by": {
+            "title": "By",
+            "type": "string"
+          },
+          "what": {
+            "title": "What",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "what",
+          "by"
+        ],
+        "title": "TimelineEntry",
+        "type": "object"
+      },
+      "TriageSummary": {
+        "additionalProperties": false,
+        "description": "The engine's latest decision: rule code (R1-R8) and its reason.",
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          }
+        },
+        "required": [
+          "rule",
+          "reason",
+          "at"
+        ],
+        "title": "TriageSummary",
+        "type": "object"
+      },
+      "UploadedPhoto": {
+        "additionalProperties": false,
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "filename",
+          "content_type",
+          "size_bytes"
+        ],
+        "title": "UploadedPhoto",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "ClaimDesk API",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/": {
+      "get": {
+        "description": "Friendly landing for anyone who opens the API root in a browser \u2014\nthe three portals live on their own ports and API docs are at /docs.",
+        "operationId": "index__get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Index"
+      }
+    },
+    "/api/admin/reset": {
+      "post": {
+        "operationId": "reset_api_admin_reset_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Reset"
+      }
+    },
+    "/api/admin/run-sla": {
+      "post": {
+        "description": "B5 on demand: apply S1-S3 as of the given `now`. Deterministic \u2014\nthe same now always produces the same actions.",
+        "operationId": "run_sla_endpoint_api_admin_run_sla_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SlaRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SlaResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Run Sla Endpoint"
+      }
+    },
+    "/api/agent/copilot/{claim_id}/brief": {
+      "get": {
+        "description": "The case file, gathered by server code from the system of record.\nDeliberately LLM-free: it works with no key and is useful on its own.",
+        "operationId": "agent_copilot_brief_api_agent_copilot__claim_id__brief_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopilotBriefResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Agent Copilot Brief"
+      }
+    },
+    "/api/agent/copilot/{claim_id}/recommend": {
+      "post": {
+        "operationId": "agent_copilot_recommend_api_agent_copilot__claim_id__recommend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecommendationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Agent Copilot Recommend"
+      }
+    },
+    "/api/agent/filing/chat": {
+      "post": {
+        "operationId": "agent_filing_chat_api_agent_filing_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilingChatIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilingTurn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Agent Filing Chat"
+      }
+    },
+    "/api/agent/filing/set": {
+      "post": {
+        "operationId": "agent_filing_set_api_agent_filing_set_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilingSetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilingTurn"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Agent Filing Set"
+      }
+    },
+    "/api/agent/filing/submit": {
+      "post": {
+        "description": "Files the chat draft through the SAME core as POST /api/claims \u2014\nidentical validation, identical triage, identical audit trail.\nWorks without an LLM key: a completed draft is just a claim.",
+        "operationId": "agent_filing_submit_api_agent_filing_submit_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilingSubmitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiledClaim"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Agent Filing Submit"
+      }
+    },
+    "/api/claims": {
+      "get": {
+        "operationId": "list_claims_api_claims_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "newest",
+              "title": "Sort",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimQueue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "List Claims"
+      },
+      "post": {
+        "operationId": "file_claim_api_claims_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ClaimSubmission"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiledClaim"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "File Claim"
+      }
+    },
+    "/api/claims/{claim_id}": {
+      "get": {
+        "operationId": "claim_detail_api_claims__claim_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Claim Detail"
+      },
+      "patch": {
+        "operationId": "update_status_api_claims__claim_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Update Status"
+      }
+    },
+    "/api/claims/{claim_id}/documents": {
+      "post": {
+        "operationId": "add_documents_api_claims__claim_id__documents_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentsResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Add Documents"
+      }
+    },
+    "/api/claims/{claim_id}/garage-request": {
+      "post": {
+        "description": "Ops sends a claim to a garage for an itemised, at-market repair\nestimate. The claim moves to GARAGE_ESTIMATE_PENDING and the named\ngarage sees it in their portal. Allowed from ANY active status \u2014\nthe engine's filing-time call is priced off the customer's own\nestimate, so the officer can always demand verified numbers before\ndeciding. Only closed claims (REJECTED / SETTLED / AUTO_CLOSED /\nWITHDRAWN) and claims already waiting for an estimate are blocked.",
+        "operationId": "request_garage_estimate_api_claims__claim_id__garage_request_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GarageRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Request Garage Estimate"
+      }
+    },
+    "/api/claims/{claim_id}/notes": {
+      "post": {
+        "operationId": "add_note_api_claims__claim_id__notes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Add Note"
+      }
+    },
+    "/api/claims/{claim_id}/photo": {
+      "get": {
+        "description": "Ops (open, like the rest of the ops surface) reads any kind; the\nnamed garage (X-Garage-Id must scope the job) reads ONLY the damage\nphoto \u2014 licence/RC identity documents answer 404 to a workshop, the\nsame uniform wording as a missing photo, so a probing garage can't\neven tell whether one exists.",
+        "operationId": "serve_photo_api_claims__claim_id__photo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "damage",
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Garage-Id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Garage-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/gif": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Photo bytes"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Serve Photo"
+      },
+      "post": {
+        "description": "Customer attaches a photo: kind=damage (default) | driving_licence\n| rc \u2014 one per kind, re-upload replaces. Accepted: real\nJPEG/PNG/WebP/GIF by magic bytes, <= 5 MB. Stored in SQLite so a\nreset wipes it with everything else.",
+        "operationId": "upload_photo_api_claims__claim_id__photo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "damage",
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "filename",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Filename",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Filename",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Filename",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoUploadResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Upload Photo"
+      }
+    },
+    "/api/claims/{claim_id}/timeline": {
+      "get": {
+        "operationId": "claim_timeline_api_claims__claim_id__timeline_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpsTimeline"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Claim Timeline"
+      }
+    },
+    "/api/customer/claims/{claim_id}": {
+      "get": {
+        "description": "The customer app's read view. Two factors are required: the claim\nID *and* the policy number it was filed under -- claim IDs run in an\nunbroken sequence, so a lone ID would let anyone walk CL-0101,\nCL-0102, ... and read strangers' claims. Returns only what a\ncustomer needs: status, claim basics, vehicle, documents and a\nsafe-worded timeline. No notes, no ops reasons, no premium/NCB/IDV\nor other internal policy fields.",
+        "operationId": "customer_claim_api_customer_claims__claim_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "policy_no",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Policy No",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerClaim"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Customer Claim"
+      }
+    },
+    "/api/customer/claims/{claim_id}/confirmation": {
+      "post": {
+        "description": "Resolve an NCB advisory (R6): the customer was told the payout is\nsmaller than the no-claim bonus they'd lose \u2014 now they decide.\n  proceed  -> the claim resumes at R7 (fast-track or manual review)\n  withdraw -> the claim closes as WITHDRAWN, NCB stays intact\nTwo-factor like every customer write: claim ID + policy number.",
+        "operationId": "confirm_claim_api_customer_claims__claim_id__confirmation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Confirm Claim"
+      }
+    },
+    "/api/garage/jobs": {
+      "get": {
+        "description": "The garage portal's worklist: cars sent to THIS garage for a\nverified estimate (status GARAGE_ESTIMATE_PENDING).",
+        "operationId": "garage_jobs_api_garage_jobs_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Garage-Id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Garage-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GarageJobs"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Garage Jobs"
+      }
+    },
+    "/api/garage/jobs/{claim_id}/estimate": {
+      "post": {
+        "description": "The workshop's verified, itemised estimate: every damaged part\nwith its at-market price. The engine then applies the same Part A\nrules (depreciation by part type and car age, zero-dep, deductible)\nto THESE numbers, so the officer and the customer both see a payout\ngrounded in the garage's real quote.",
+        "operationId": "garage_submit_estimate_api_garage_jobs__claim_id__estimate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "title": "Claim Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Garage-Id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Garage-Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GarageEstimateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GarageEstimateResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Garage Submit Estimate"
+      }
+    },
+    "/api/garages": {
+      "get": {
+        "operationId": "garages_api_garages_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GarageList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Garages"
+      }
+    },
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/meta": {
+      "get": {
+        "operationId": "meta_api_meta_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Meta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Meta"
+      }
+    },
+    "/api/policies": {
+      "get": {
+        "operationId": "lookup_policy_api_policies_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "policy_no",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Policy No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reg_no",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Reg No",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyLookup"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "4XX": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Invalid request or claim action"
+          }
+        },
+        "summary": "Lookup Policy"
+      }
+    }
+  }
+}

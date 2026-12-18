@@ -1,0 +1,115 @@
+/* ClaimDesk visual system — "Ink & Marigold".
+   Paper-warm surfaces, deep ink type, and one loud signal colour (marigold)
+   reserved for "this is your move". Every claim state has a tone; tones are
+   always paired with an icon and words, never colour alone.
+   Contrast pairs are verified by tests/unit/contrast.test.ts (WCAG AA). */
+
+:root {
+  /* type */
+  --font-display: "Bricolage Grotesque Variable", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Public Sans Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "Cascadia Mono", monospace;
+
+  --text-xs: 0.75rem;   /* 12 — labels only */
+  --text-sm: 0.875rem;  /* 14 */
+  --text-md: 1rem;      /* 16 — body */
+  --text-lg: 1.125rem;  /* 18 */
+  --text-xl: 1.375rem;  /* 22 */
+  --text-2xl: 1.75rem;  /* 28 */
+  --text-3xl: 2.25rem;  /* 36 */
+  --text-4xl: 3rem;     /* 48 */
+
+  /* ink + paper */
+  --ink-950: #0e1726;
+  --ink-900: #16223a;
+  --ink-800: #22304d;
+  --ink-700: #34425e;
+  --ink-600: #4a5670;
+  --ink-500: #59647b;   /* muted text: 5.3:1 on paper */
+  --ink-300: #a9b1c2;
+  --ink-200: #d3d8e2;
+
+  --paper: #f5f1e8;
+  --paper-2: #ece6d8;
+  --paper-3: #e2dac8;
+  --card: #fffdf8;
+  --line: #ddd5c3;
+
+  /* the signal */
+  --marigold: #f4a300;
+  --marigold-soft: #ffe8b3;
+  --marigold-ink: #6e4300;   /* text on marigold-soft: 7.4:1 */
+
+  /* state tones: bg / text / dot */
+  --tone-action-bg: #ffe8b3;   --tone-action-fg: #6e4300;   --tone-action-dot: #f4a300;
+  --tone-review-bg: #e4e6ff;   --tone-review-fg: #2b3796;   --tone-review-dot: #4f5bd5;
+  --tone-garage-bg: #d4efea;   --tone-garage-fg: #0c5a52;   --tone-garage-dot: #14a38f;
+  --tone-approved-bg: #dcf2df; --tone-approved-fg: #1b6331; --tone-approved-dot: #2fa84f;
+  --tone-paid-bg: #1b6331;     --tone-paid-fg: #ffffff;     --tone-paid-dot: #9be3ae;
+  --tone-risk-bg: #fbe1db;     --tone-risk-fg: #962a1a;     --tone-risk-dot: #d9472b;
+  --tone-closed-bg: #e6e8ec;   --tone-closed-fg: #444c5a;   --tone-closed-dot: #8a93a3;
+
+  --danger: #b3261e;
+  --success: #1b6331;
+
+  /* shape + depth */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --shadow-1: 0 1px 0 rgba(14, 23, 38, 0.06), 0 1px 3px rgba(14, 23, 38, 0.08);
+  --shadow-2: 0 2px 0 rgba(14, 23, 38, 0.05), 0 8px 24px rgba(14, 23, 38, 0.10);
+  --shadow-3: 0 24px 60px rgba(14, 23, 38, 0.22);
+
+  /* spacing (4pt) */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px;
+
+  /* motion */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --dur-fast: 120ms;
+  --dur-base: 220ms;
+  --dur-slow: 420ms;
+
+  --focus: 0 0 0 3px var(--card), 0 0 0 5px var(--ink-950);
+
+  /* z-index scale */
+  --z-sticky: 10; --z-sheet: 40; --z-toast: 100;
+}
+
+/* Ops runs dark: a control room, not a brochure. */
+.theme-ops {
+  --paper: #0b1220;
+  --paper-2: #101a2d;
+  --paper-3: #16223a;
+  --card: #111b2e;
+  --line: #22304d;
+  --ink-950: #eef2f8;
+  --ink-900: #e2e7f0;
+  --ink-800: #cdd4e1;
+  --ink-700: #b5bfd0;
+  --ink-600: #9eabc0;
+  --ink-500: #93a0b8;   /* 6.6:1 on card */
+  --ink-300: #4a5874;
+  --ink-200: #2a3754;
+
+  --marigold-soft: #3a2a07;
+  --marigold-ink: #ffc54d;
+
+  --tone-action-bg: #3a2a07;   --tone-action-fg: #ffc54d;
+  --tone-review-bg: #1d2350;   --tone-review-fg: #b6bdff;
+  --tone-garage-bg: #0b3330;   --tone-garage-fg: #7fe0d0;
+  --tone-approved-bg: #12351e; --tone-approved-fg: #8fe0a5;
+  --tone-paid-bg: #8fe0a5;     --tone-paid-fg: #0b2414;
+  --tone-risk-bg: #431812;     --tone-risk-fg: #ffab9b;
+  --tone-closed-bg: #1c2435;   --tone-closed-fg: #aab4c6;
+
+  --danger: #ff8a7a;
+  --success: #8fe0a5;
+  --shadow-1: 0 1px 0 rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --shadow-3: 0 24px 60px rgba(0, 0, 0, 0.6);
+  --focus: 0 0 0 2px var(--paper), 0 0 0 4px var(--marigold);
+  color-scheme: dark;
+}
