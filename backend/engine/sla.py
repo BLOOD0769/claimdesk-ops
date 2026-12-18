@@ -1,6 +1,6 @@
 """B5 SLA job — reminders, auto-close and breach alerts.
 
-Runs on a schedule (run.py thread) and on demand via POST /api/admin/run-sla
+Runs on a schedule (API lifespan task) and on demand via POST /api/admin/run-sla
 with an explicit `now`. The engine NEVER reads the wall clock: it computes
 entirely against the `now` it is given, so results are deterministic and
 the judges can replay any moment in time.
